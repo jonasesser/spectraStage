@@ -59,7 +59,7 @@ export const greetingPop: SceneModule = canvasScene('greetingPop', (g, s, f) => 
   if (cur.g.fx) {
     // a guest's effect: over the scene, with the sender's name
     if ((GUEST_FX as readonly string[]).includes(cur.g.fx))
-      drawGuestFx(g, s.w, s.h, cur.g.fx as GuestFx, cur.g.name, cur.t, cur.dur, {
+      drawGuestFx(g, s.w, s.h, cur.g.fx as GuestFx, cur.g.name, cur.g.text, cur.t, cur.dur, {
         main: m.main,
         hi: m.hi,
         deep: m.deep,

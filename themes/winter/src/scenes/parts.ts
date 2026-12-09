@@ -4,7 +4,7 @@
  */
 import type { DrawState } from '@spectrastage/engine';
 import { hash01, TAU } from '@spectrastage/engine';
-import { background, blit, mod, rgba, snow, snowOf, stars, type Mood, type View } from '../kit.ts';
+import { background, blit, mod, rgba, snow, snowCover, snowOf, stars, type Mood, type View } from '../kit.ts';
 
 export type FloorStyle = 'snow' | 'path' | 'glow' | 'water' | 'carpet';
 
@@ -112,8 +112,10 @@ export function floorPart(
       g.stroke();
     }
   }
-  glints(g, s, v, m, t, style === 'water' ? 0 : 3);
-  snow(g, s, v, t, snowOf(s, m, 0.8));
+  const o = snowOf(s, m, 0.8);
+  snow(g, s, v, t, o);
+  // crystals glint only where snow lies
+  if (style !== 'water') glints(g, s, v, m, t, 4 * snowCover(t, o));
 }
 
 /** The ceiling: the night sky seen from below – stars, a few bright ones, snow falling towards you. */

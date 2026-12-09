@@ -72,7 +72,7 @@ export function LiveView() {
         now={now}
         L={L}
       />
-      <ZombieCam state={state} presence={presence} L={L} />
+      {usesHalloween(state) && <ZombieCam state={state} presence={presence} L={L} />}
       <section className="panel">
         <div className="section-title">
           <h2>{L('Live preview', 'Live-Vorschau')}</h2>
@@ -370,5 +370,20 @@ function NowPlaying({ state, surfaces, L }: { state: SessionState; surfaces: Sur
         })}
       </div>
     </section>
+  );
+}
+
+/** The ghost camera belongs to Halloween: only when the show plays (or played) Halloween. */
+function usesHalloween(state: SessionState): boolean {
+  const halloween = (themeId: string) => themeId === 'halloween';
+  return (
+    halloween(state.defaultThemeId) ||
+    (state.ghosts?.length ?? 0) > 0 ||
+    state.surfaces.some((s) => s.playback.mode === 'scene' && halloween(s.playback.scene.themeId)) ||
+    state.surfaces.some((s) => {
+      if (s.playback.mode !== 'playlist') return false;
+      const id = s.playback.playlistId;
+      return !!state.playlists.find((p) => p.id === id)?.items.some((i) => halloween(i.scene.themeId));
+    })
   );
 }

@@ -582,8 +582,8 @@ const COVER_STAGES = 6;
 function coverStages(s: DrawState, v: View): HTMLCanvasElement[] {
   return memo(s, `cover:${v.seed}`, () => {
     // soft by nature: computed small and drawn scaled up (smooth edges, no blocks)
-    const W = Math.max(8, Math.min(160, Math.round(v.r.w * 14)));
-    const H = Math.max(8, Math.min(160, Math.round(v.r.h * 14)));
+    const W = Math.max(8, Math.min(220, Math.round(v.r.w * 24)));
+    const H = Math.max(8, Math.min(220, Math.round(v.r.h * 24)));
     const val = new Float32Array(W * H);
     // the edge at the main wall: the floor laid out below the main wall touches it at its top
     const wallY = v.main.y + v.main.h;
@@ -593,8 +593,21 @@ function coverStages(s: DrawState, v: View): HTMLCanvasElement[] {
         const y = v.r.y + ((j + 0.5) / H) * v.r.h;
         // mostly: deepest at the wall, thinner towards the room; a little unevenness on top
         const fromWall = Math.min(1, Math.abs(y - wallY) / Math.max(1, v.r.h));
-        const n = 0.5 * vnoise(x * 0.7, y * 0.7, v.seed) + 0.5 * vnoise(x * 1.9, y * 1.9, v.seed + 7);
-        val[j * W + i] = 0.72 * (1 - fromWall) + 0.28 * n;
+        const n =
+          0.55 * vnoise(x * 1.1 + 0.37, y * 1.3 + 0.11, v.seed) +
+          0.3 * vnoise(x * 2.7 - y * 0.9, y * 2.9 + x * 0.8, v.seed + 7) +
+          0.15 * vnoise(x * 5.3 + y * 2.1, y * 5.9 - x * 1.7, v.seed + 13);
+        val[j * W + i] = 0.55 * (1 - fromWall) + 0.45 * n;
+      }
+    // light from the front-left: the slope of the snow surface brightens or darkens it
+    const shade = new Float32Array(W * H);
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++) {
+        const at = (ii: number, jj: number) =>
+          val[Math.min(H - 1, Math.max(0, jj)) * W + Math.min(W - 1, Math.max(0, ii))]!;
+        const dx = at(i + 1, j) - at(i - 1, j);
+        const dy = at(i, j + 1) - at(i, j - 1);
+        shade[j * W + i] = Math.max(0, Math.min(1, 0.6 + 2.2 * (-dx * 0.6 + dy * 0.8)));
       }
     return Array.from({ length: COVER_STAGES }, (_, st) => {
       const thr = 1 - ((st + 1) / COVER_STAGES) * 1.0;
@@ -606,10 +619,12 @@ function coverStages(s: DrawState, v: View): HTMLCanvasElement[] {
       for (let p = 0; p < W * H; p++) {
         const a = Math.max(0, Math.min(1, (val[p]! - thr) / 0.3));
         const sm = a * a * (3 - 2 * a);
-        im.data[p * 4] = 226 + Math.round(16 * sm);
-        im.data[p * 4 + 1] = 234 + Math.round(12 * sm);
-        im.data[p * 4 + 2] = 252;
-        im.data[p * 4 + 3] = Math.round(sm * 85);
+        // soft relief: a little lighter on top of the bumps, bluish in the hollows
+        const lit = shade[p]!;
+        im.data[p * 4] = Math.round(200 + 50 * lit);
+        im.data[p * 4 + 1] = Math.round(212 + 40 * lit);
+        im.data[p * 4 + 2] = 255;
+        im.data[p * 4 + 3] = Math.round(sm * (95 + 55 * lit));
       }
       g.putImageData(im, 0, 0);
       return c;
@@ -617,10 +632,18 @@ function coverStages(s: DrawState, v: View): HTMLCanvasElement[] {
   });
 }
 
+/** How far the snow blanket on the floor has grown (0 bare … 1 closed). */
+export function snowCover(t: number, o: SnowOpts): number {
+  const amount = Math.min(MAX_SNOW, o.amount);
+  return Math.min(1, (snowFallen(t, !!o.flow) * Math.min(1.5, amount)) / 190);
+}
+
 /**
- * On the floor snow does not move: flakes land and stay, a blanket builds up slowly (patches that
- * grow together, deepest along the wall where the drifts on the wall continue). How far it has
- * got follows the scene time and the amount of snow – so it never jumps.
+ * On the floor the snow comes down and stays: every flake drifts in with the wind, settles with a
+ * little glint and lies where it landed; between them a blanket builds up (patches that grow
+ * together, deepest along the wall where the drifts on the wall continue). Now and then a breath
+ * of wind blows a thin veil of powder over it. Everything follows the snow that has fallen, so
+ * nothing ever jumps, and no snow yet means a bare floor.
  */
 function groundSnow(
   g: CanvasRenderingContext2D,
@@ -631,35 +654,100 @@ function groundSnow(
   q: number,
 ): void {
   const amount = Math.min(MAX_SNOW, o.amount);
-  // how much has fallen so far (the snow comes slowly at first): the blanket only grows, never jumps
-  const fallen = snowFallen(t, !!o.flow);
-  const cover = Math.min(1, fallen / 300) * Math.min(0.85, 0.3 + 0.4 * amount);
-  const stages = coverStages(s, v);
-  const pos = cover * COVER_STAGES;
-  const k = Math.floor(pos);
-  g.save();
-  g.imageSmoothingEnabled = true;
-  g.imageSmoothingQuality = 'high';
-  if (k > 0) {
-    g.globalAlpha = (o.alpha ?? 1) * 1;
-    g.drawImage(stages[Math.min(COVER_STAGES - 1, k - 1)]!, 0, 0, s.w, s.h);
+  if (amount <= 0.01) return;
+  const A = o.alpha ?? 1;
+  const flow = !!o.flow;
+  // how much has fallen so far (seconds of full snowfall at amount 1)
+  const fallen = snowFallen(t, flow) * amount;
+  const rate = Math.max(0.04, (flow ? snowFlow(t) : 1) * amount);
+  const area = v.r.w * v.r.h;
+
+  // the blanket
+  const cover = snowCover(t, o);
+  if (cover > 0.003) {
+    const stages = coverStages(s, v);
+    const pos = cover * COVER_STAGES;
+    const k = Math.floor(pos);
+    g.save();
+    g.imageSmoothingEnabled = true;
+    g.imageSmoothingQuality = 'high';
+    if (k > 0) {
+      g.globalAlpha = A;
+      g.drawImage(stages[Math.min(COVER_STAGES - 1, k - 1)]!, 0, 0, s.w, s.h);
+    }
+    if (k < COVER_STAGES && pos - k > 0.01) {
+      g.globalAlpha = A * (pos - k);
+      g.drawImage(stages[k]!, 0, 0, s.w, s.h);
+    }
+    g.restore();
   }
-  if (k < COVER_STAGES && pos - k > 0.01) {
-    g.globalAlpha = (o.alpha ?? 1) * (pos - k);
-    g.drawImage(stages[k]!, 0, 0, s.w, s.h);
+
+  // a breath of wind: thin veils of powder drift over the blanket (every ~40 s, for ~12 s)
+  if (cover > 0.25) {
+    const gust = Math.max(0, Math.sin((t / 40) * TAU - 1.2));
+    const gk = Math.pow(gust, 3) * (cover - 0.25);
+    if (gk > 0.01) {
+      const dir = o.wind >= 0 ? 1 : -1;
+      for (let i = 0; i < Math.round(30 * q); i++) {
+        const h = (kk: number) => hash01(v.seed * 29 + i * 7919 + kk * 104729 + v.idx * 41);
+        const len = 0.5 + h(3) * 1.1;
+        const x = v.r.x + mod(h(1) * v.r.w + dir * t * (0.35 + 0.3 * h(4)), v.r.w + len) - len;
+        const y = v.r.y + h(2) * v.r.h;
+        const gr = g.createLinearGradient(v.X(x), 0, v.X(x + len), 0);
+        const c = rgba(o.color, 0.22 * gk * A * (0.5 + h(5)));
+        gr.addColorStop(0, rgba(o.color, 0));
+        gr.addColorStop(dir > 0 ? 0.8 : 0.2, c);
+        gr.addColorStop(1, rgba(o.color, 0));
+        g.fillStyle = gr;
+        g.beginPath();
+        g.ellipse(v.X(x + len / 2), v.Y(y), (len / 2) * v.ppm, v.ppm * (0.025 + 0.03 * h(6)), 0, 0, TAU);
+        g.fill();
+      }
+    }
   }
-  g.restore();
-  // single flakes that landed and stay where they are (more and more, until the blanket takes over)
-  const n = Math.min(700 * q, (t * 1.4 * amount * (v.r.w * v.r.h)) / 12);
+
+  // single flakes: drift in, settle with a glint, then lie still (fading into the blanket)
+  const perSec = (1.6 * area) / 4; // landings per second of full snowfall
+  const total = Math.floor(fallen * perSec);
+  const keep = Math.round(650 * q);
+  const first = Math.max(0, total - keep);
+  const landDur = 1.6;
   const st = o.style ?? 'crystal';
-  for (let i = 0; i < n; i++) {
+  const wdir = o.wind >= 0 ? 1 : -1;
+  for (let i = first; i < total + Math.ceil(rate * perSec * landDur); i++) {
     const h = (kk: number) => hash01(v.seed * 13 + i * 7919 + kk * 104729 + v.idx * 31);
-    const landedAt = i / Math.max(1e-3, (1.4 * amount * (v.r.w * v.r.h)) / 12);
-    const a = Math.min(1, (t - landedAt) / 0.4) * (0.55 + 0.35 * h(4)) * (1 - 0.6 * cover) * (o.alpha ?? 1);
-    if (a <= 0.02) continue;
-    const kind = st === 'soft' || h(5) < 0.6 ? 'dot' : st === 'star' ? 'star' : 'flake';
-    const rad = v.ppm * (0.01 + h(3) * 0.012) * (kind === 'dot' ? 1.5 : 2.4);
-    blit(g, kind, o.color, v.X(v.r.x + h(1) * v.r.w), v.Y(v.r.y + h(2) * v.r.h), rad, a, h(6) * 6);
+    // how far this flake is on its way down (1 = lies) – in fallen-snow units, so it follows the flow
+    const p = Math.min(1, (fallen - i / perSec) / (rate * landDur) + 1);
+    if (p <= 0) continue;
+    const age = (total - i) / keep; // 0 newest … 1 oldest kept
+    const kind = st === 'soft' || h(5) < 0.55 ? 'dot' : st === 'star' ? 'star' : 'flake';
+    const lx = v.r.x + h(1) * v.r.w;
+    const ly = v.r.y + h(2) * v.r.h;
+    const base = v.ppm * (0.018 + h(3) * 0.016) * (kind === 'dot' ? 1.5 : 2.4);
+    if (p < 1) {
+      // coming down: bigger and softer (closer to the eye), sliding in with the wind, slowing down
+      const e = 1 - Math.pow(1 - p, 2);
+      const off = (1 - e) * (0.5 + 0.4 * h(7));
+      const x = lx - wdir * off * 0.8;
+      const y = ly - off * 0.35;
+      blit(
+        g,
+        'dot',
+        o.color,
+        v.X(x),
+        v.Y(y),
+        base * (1 + 1.6 * (1 - e)),
+        A * (0.25 + 0.6 * e) * Math.min(1, p * 4),
+      );
+      continue;
+    }
+    // just landed: a short glint
+    const since = (fallen - i / perSec) / rate;
+    const glint = since < 0.6 ? 1 - since / 0.6 : 0;
+    const a = A * (0.6 + 0.35 * h(4)) * (1 - 0.75 * age) * (1 - 0.5 * cover);
+    if (a <= 0.02 && glint <= 0) continue;
+    blit(g, kind, o.color, v.X(lx), v.Y(ly), base, a, h(6) * 6);
+    if (glint > 0) blit(g, 'star', '#ffffff', v.X(lx), v.Y(ly), base * 2.2, A * 0.7 * glint);
   }
 }
 

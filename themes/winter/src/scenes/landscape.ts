@@ -44,8 +44,8 @@ function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, gro
       0.018 * Math.sin((TAU * 5 * x) / P + 0.4) +
       0.01 * Math.sin((TAU * 11 * x) / P + 2.2));
   const gr = g.createLinearGradient(0, v.Y(base - v.walls.h * 0.1), 0, v.Y(base));
-  gr.addColorStop(0, rgba(m.snow, 0.16));
-  gr.addColorStop(1, rgba(m.snow, 0.05));
+  gr.addColorStop(0, rgba(m.snow, 0.5));
+  gr.addColorStop(1, rgba(m.snow, 0.62));
   g.fillStyle = gr;
   g.beginPath();
   g.moveTo(0, v.Y(base));
@@ -54,8 +54,8 @@ function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, gro
   g.lineTo(s.w, v.Y(base));
   g.closePath();
   g.fill();
-  g.strokeStyle = rgba(m.snow, 0.35);
-  g.lineWidth = Math.max(1, v.ppm * 0.008);
+  g.strokeStyle = rgba('#ffffff', 0.55);
+  g.lineWidth = Math.max(1, v.ppm * 0.01);
   g.beginPath();
   for (let px = 0; px <= s.w + step; px += step) {
     const y = v.Y(base - hAt(v.r.x + px / v.ppm));
@@ -66,119 +66,288 @@ function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, gro
 }
 
 /**
- * A snowman is built at the foot of the main wall while it snows (standing on the drift, so he
- * looks upright from everywhere in the room): the big ball is rolled, then the middle and the
- * head, then coal eyes, carrot, buttons, scarf and hat – and then he stays.
+ * Optional: a snowman is built at the foot of the main wall while it snows (standing in the
+ * drift, so he looks upright from everywhere in the room). The balls are rolled one after the
+ * other, then he gets his face, buttons, scarf, hat and arms – and then he stays. Drawn with soft
+ * light from the upper left, a blue shadow side and a little sparkle in the snow.
  */
 function snowman(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, t: number): void {
-  // built along with the snow that has fallen (no snow yet – no snowman yet)
-  const t0 = 25;
   const fallen = snowFallen(t, snowOf(s, m).flow ?? false);
+  const t0 = 25;
   if (fallen < t0) return;
   const lt = fallen - t0;
   const grow = (a: number, b: number) => Math.min(1, Math.max(0, (lt - a) / (b - a)));
   const ease = (x: number) => 1 - Math.pow(1 - x, 3);
-  // in proportion to the wall: about a fifth of its height
-  const S = (v.walls.h / 6) * 1.25;
-  const r1 = 0.26 * S * ease(grow(0, 30));
-  const r2 = 0.195 * S * ease(grow(28, 48));
-  const r3 = 0.14 * S * ease(grow(46, 62));
-  if (r1 <= 0.01) return;
-  // at the foot of the main wall, a bit to the left, standing in the drift
-  const X = v.main.x + v.main.w * 0.22;
-  const Y = v.walls.y + v.walls.h - v.walls.h * 0.035;
-  if (X < v.r.x - 1 || X > v.r.x + v.r.w + 1) return;
+  // about a quarter of the wall high, a little left of the middle of the main wall
+  const S = v.main.h * 0.32;
+  const X = v.main.x + v.main.w * 0.24;
+  if (X < v.r.x - S || X > v.r.x + v.r.w + S) return;
   const P = v.ppm;
-  const q = g;
-  const fx = v.X(X);
-  const fy = v.Y(Y);
+  const cx = v.X(X);
+  const ground = v.Y(v.walls.y + v.walls.h - v.walls.h * 0.03);
+  const R1 = 0.2 * S * P * ease(grow(0, 30));
+  const R2 = 0.15 * S * P * ease(grow(28, 46));
+  const R3 = 0.11 * S * P * ease(grow(44, 58));
+  if (R1 < 1) return;
+  const c1 = ground - R1 * 0.88;
+  const c2 = c1 - R1 * 0.78 - R2 * 0.72;
+  const c3 = c2 - R2 * 0.75 - R3 * 0.75;
+  g.save();
+
+  // soft shadow on the snow
+  const sh = g.createRadialGradient(cx + R1 * 0.4, ground, 0, cx + R1 * 0.4, ground, R1 * 1.6);
+  sh.addColorStop(0, 'rgba(40,60,110,0.35)');
+  sh.addColorStop(1, 'rgba(40,60,110,0)');
+  g.fillStyle = sh;
+  g.beginPath();
+  g.ellipse(cx + R1 * 0.4, ground, R1 * 1.6, R1 * 0.28, 0, 0, TAU);
+  g.fill();
+
+  const ball = (cy: number, r: number, squash: number) => {
+    if (r < 0.5) return;
+    g.save();
+    g.translate(cx, cy);
+    g.scale(1, squash);
+    const gr = g.createRadialGradient(-r * 0.38, -r * 0.42, r * 0.05, 0, 0, r * 1.02);
+    gr.addColorStop(0, '#ffffff');
+    gr.addColorStop(0.45, '#f1f5fd');
+    gr.addColorStop(0.8, '#c9d6ee');
+    gr.addColorStop(1, '#8ea3cc');
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(0, 0, r, 0, TAU);
+    g.fill();
+    // rim light from the warm lights of the scene
+    const rim = g.createRadialGradient(r * 0.55, r * 0.1, r * 0.6, 0, 0, r);
+    rim.addColorStop(0, 'rgba(150,180,235,0)');
+    rim.addColorStop(1, 'rgba(150,180,235,0.35)');
+    g.fillStyle = rim;
+    g.beginPath();
+    g.arc(0, 0, r, 0, TAU);
+    g.fill();
+    // a little texture: tiny sparkles in the snow (fixed)
+    for (let i = 0; i < 26; i++) {
+      const h = (k: number) => hash01(i * 131 + k * 977 + Math.round(r));
+      const an = h(1) * TAU;
+      const rr = Math.sqrt(h(2)) * r * 0.92;
+      const tw = 0.5 + 0.5 * Math.sin(t * (1 + h(4) * 2) + h(5) * 6);
+      g.fillStyle = `rgba(255,255,255,${(0.25 + 0.5 * tw * h(3)).toFixed(3)})`;
+      g.fillRect(Math.cos(an) * rr, Math.sin(an) * rr, Math.max(1, r * 0.018), Math.max(1, r * 0.018));
+    }
+    g.restore();
+  };
+  ball(c1, R1, 0.94);
+  // the lower ball sits in the snow: a bumpy little mound of snow around its foot
   {
-    const ball = (cy: number, r: number) => {
-      if (r <= 0.005) return;
-      const gr = q.createRadialGradient(fx - r * P * 0.35, cy - r * P * 0.4, r * P * 0.1, fx, cy, r * P);
-      gr.addColorStop(0, rgba('#ffffff', 0.95));
-      gr.addColorStop(0.7, rgba(m.snow, 0.8));
-      gr.addColorStop(1, rgba('#9fb4d8', 0.7));
-      q.fillStyle = gr;
-      q.beginPath();
-      q.arc(fx, cy, r * P, 0, TAU);
-      q.fill();
-      q.strokeStyle = rgba(m.main, 0.5);
-      q.lineWidth = Math.max(1, P * 0.008 * S);
-      q.stroke();
-    };
-    const c1 = fy - r1 * P * 0.92;
-    const c2 = c1 - (r1 + r2 * 0.8) * P;
-    const c3 = c2 - (r2 + r3 * 0.8) * P;
-    ball(c1, r1);
-    ball(c2, r2);
-    ball(c3, r3);
-    const dot = (x: number, y: number, r: number, a: number, col = '#1a1a22') => {
+    const mg = g.createLinearGradient(0, ground - R1 * 0.35, 0, ground + R1 * 0.05);
+    mg.addColorStop(0, '#f4f8ff');
+    mg.addColorStop(1, '#b9c8e6');
+    g.fillStyle = mg;
+    g.beginPath();
+    g.moveTo(cx - R1 * 1.5, ground + R1 * 0.05);
+    for (let i = 0; i <= 24; i++) {
+      const u = i / 24;
+      const x = cx + (u * 2 - 1) * R1 * 1.5;
+      const bump = Math.sin(u * Math.PI);
+      const y = ground - R1 * (0.28 * Math.pow(bump, 1.6) + 0.04 * Math.sin(u * 19 + 1) * bump);
+      g.lineTo(x, y);
+    }
+    g.lineTo(cx + R1 * 1.5, ground + R1 * 0.05);
+    g.closePath();
+    g.fill();
+  }
+  ball(c2, R2, 0.95);
+  ball(c3, R3, 1);
+
+  if (R3 > 0.08 * S * P) {
+    const k = R3; // face scale
+    const coal = (x: number, y: number, r: number, a: number) => {
       if (a <= 0) return;
-      q.globalAlpha = a;
-      q.fillStyle = col;
-      q.beginPath();
-      q.arc(x, y, r, 0, TAU);
-      q.fill();
-      q.globalAlpha = 1;
+      g.globalAlpha = a;
+      const cg = g.createRadialGradient(x - r * 0.3, y - r * 0.35, r * 0.1, x, y, r);
+      cg.addColorStop(0, '#5a5a66');
+      cg.addColorStop(1, '#101014');
+      g.fillStyle = cg;
+      g.beginPath();
+      g.arc(x, y, r, 0, TAU);
+      g.fill();
+      g.globalAlpha = 1;
     };
-    if (r3 > 0.09) {
-      const fa = grow(62, 66);
-      dot(fx - r3 * P * 0.35, c3 - r3 * P * 0.2, P * 0.014 * S, fa);
-      dot(fx + r3 * P * 0.35, c3 - r3 * P * 0.2, P * 0.014 * S, fa);
-      // carrot
-      const ca = grow(66, 70);
-      if (ca > 0) {
-        q.globalAlpha = ca;
-        q.fillStyle = '#ff8a2a';
-        q.beginPath();
-        q.moveTo(fx, c3 - r3 * P * 0.02);
-        q.lineTo(fx + r3 * P * 0.9, c3 + r3 * P * 0.1);
-        q.lineTo(fx, c3 + r3 * P * 0.16);
-        q.closePath();
-        q.fill();
-        q.globalAlpha = 1;
+    // eyes and a smile of little coals
+    const fa = grow(58, 62);
+    coal(cx - k * 0.34, c3 - k * 0.22, k * 0.085, fa);
+    coal(cx + k * 0.3, c3 - k * 0.22, k * 0.085, fa);
+    const sa = grow(62, 66);
+    for (let i = 0; i < 5; i++) {
+      const u = (i - 2) / 2;
+      coal(cx + u * k * 0.42, c3 + k * 0.38 + (1 - u * u) * k * 0.12, k * 0.045, sa);
+    }
+    // carrot nose (cone with a little shading and grooves)
+    const na = grow(60, 63);
+    if (na > 0) {
+      g.globalAlpha = na;
+      const nx = cx + k * 0.02;
+      const ny = c3 + k * 0.05;
+      const len = k * 0.62;
+      const cg = g.createLinearGradient(nx, ny - k * 0.1, nx, ny + k * 0.1);
+      cg.addColorStop(0, '#ffb15c');
+      cg.addColorStop(0.5, '#f07a1e');
+      cg.addColorStop(1, '#b4500e');
+      g.fillStyle = cg;
+      g.beginPath();
+      g.moveTo(nx, ny - k * 0.09);
+      g.quadraticCurveTo(nx + len * 0.6, ny - k * 0.03, nx + len, ny + k * 0.04);
+      g.quadraticCurveTo(nx + len * 0.6, ny + k * 0.06, nx, ny + k * 0.09);
+      g.closePath();
+      g.fill();
+      g.strokeStyle = 'rgba(120,50,10,0.5)';
+      g.lineWidth = Math.max(0.8, k * 0.012);
+      for (const f of [0.3, 0.55]) {
+        g.beginPath();
+        g.moveTo(nx + len * f, ny - k * 0.06 * (1 - f));
+        g.lineTo(nx + len * f + k * 0.02, ny + k * 0.06 * (1 - f));
+        g.stroke();
       }
-      for (let i = 0; i < 3; i++)
-        dot(fx, c2 - r2 * P * 0.4 + i * r2 * P * 0.4, P * 0.013 * S, grow(70 + i, 71 + i));
-      // scarf (gently waving) in the accent colour
-      const sa = grow(74, 78);
-      if (sa > 0) {
-        q.globalAlpha = sa;
-        q.fillStyle = m.accent === m.main ? '#c23a46' : m.accent;
-        q.fillRect(fx - r2 * P * 0.85, c2 - r2 * P * 1.0, r2 * P * 1.7, P * 0.04 * S);
-        const wave = Math.sin(t * 1.6) * P * 0.02 * S;
-        q.fillRect(fx + r2 * P * 0.3 + wave, c2 - r2 * P * 1.0, P * 0.04 * S, P * 0.14 * S);
-        q.globalAlpha = 1;
+      g.globalAlpha = 1;
+    }
+    // buttons
+    for (let i = 0; i < 3; i++) coal(cx, c2 - R2 * 0.35 + i * R2 * 0.36, R2 * 0.07, grow(66 + i, 67 + i));
+
+    // knitted scarf in the accent colour: a band around the neck and a tail that sways a little
+    const scA = grow(70, 74);
+    if (scA > 0) {
+      const col = '#a8243a';
+      g.globalAlpha = scA;
+      const ny = c2 - R2 * 0.78;
+      const band = (y0: number, w: number, hgt: number) => {
+        const bg = g.createLinearGradient(0, y0 - hgt / 2, 0, y0 + hgt / 2);
+        bg.addColorStop(0, col);
+        bg.addColorStop(1, shadeColor(col, -0.35));
+        g.fillStyle = bg;
+        g.beginPath();
+        g.ellipse(cx, y0, w, hgt / 2, 0, 0, TAU);
+        g.fill();
+      };
+      band(ny, R2 * 0.78, R2 * 0.3);
+      // stripes
+      g.strokeStyle = rgba('#ffffff', 0.55);
+      g.lineWidth = Math.max(1, R2 * 0.035);
+      for (const dx of [-0.45, 0, 0.45]) {
+        g.beginPath();
+        g.moveTo(cx + dx * R2 - R2 * 0.04, ny - R2 * 0.13);
+        g.lineTo(cx + dx * R2 + R2 * 0.04, ny + R2 * 0.13);
+        g.stroke();
       }
-      // hat
-      const ha = grow(78, 82);
-      if (ha > 0) {
-        q.globalAlpha = ha;
-        q.fillStyle = '#15151c';
-        q.fillRect(fx - r3 * P * 0.95, c3 - r3 * P * 0.85, r3 * P * 1.9, P * 0.022 * S);
-        q.fillRect(fx - r3 * P * 0.6, c3 - r3 * P * 0.85 - P * 0.13 * S, r3 * P * 1.2, P * 0.13 * S);
-        q.fillStyle = m.main;
-        q.fillRect(fx - r3 * P * 0.6, c3 - r3 * P * 0.85 - P * 0.035 * S, r3 * P * 1.2, P * 0.02 * S);
-        q.globalAlpha = 1;
+      // the tail hanging down in front
+      const sway = Math.sin(t * 1.3) * R2 * 0.06;
+      const tx = cx + R2 * 0.3;
+      const tg = g.createLinearGradient(tx, ny, tx + R2 * 0.25, ny);
+      tg.addColorStop(0, col);
+      tg.addColorStop(1, shadeColor(col, -0.3));
+      g.fillStyle = tg;
+      g.beginPath();
+      g.moveTo(tx - R2 * 0.1, ny);
+      g.quadraticCurveTo(tx + sway * 0.5, ny + R2 * 0.4, tx + sway, ny + R2 * 0.75);
+      g.lineTo(tx + R2 * 0.24 + sway, ny + R2 * 0.72);
+      g.quadraticCurveTo(tx + R2 * 0.22 + sway * 0.5, ny + R2 * 0.35, tx + R2 * 0.16, ny);
+      g.closePath();
+      g.fill();
+      // fringe
+      g.strokeStyle = col;
+      g.lineWidth = Math.max(1, R2 * 0.03);
+      for (let i = 0; i < 5; i++) {
+        const fx = tx + sway + (i / 4) * R2 * 0.24;
+        g.beginPath();
+        g.moveTo(fx, ny + R2 * 0.73);
+        g.lineTo(fx + sway * 0.3, ny + R2 * 0.86);
+        g.stroke();
       }
-      // twig arms
-      const aa = grow(82, 86);
-      if (aa > 0) {
-        q.globalAlpha = aa;
-        q.strokeStyle = '#6b4a2b';
-        q.lineWidth = Math.max(1.5, P * 0.018 * S);
-        q.lineCap = 'round';
-        for (const sd of [-1, 1]) {
-          q.beginPath();
-          q.moveTo(fx + sd * r2 * P * 0.8, c2);
-          q.lineTo(fx + sd * r2 * P * 2.1, c2 - r2 * P * (0.9 + 0.1 * Math.sin(t + sd)));
-          q.stroke();
-        }
-        q.globalAlpha = 1;
+      g.globalAlpha = 1;
+    }
+
+    // top hat with a band in the main colour and a soft sheen
+    const ha = grow(74, 78);
+    if (ha > 0) {
+      g.globalAlpha = ha;
+      const top = c3 - R3 * 0.78;
+      const tilt = -0.12;
+      g.save();
+      g.translate(cx, top);
+      g.rotate(tilt);
+      const bw = R3 * 1.15;
+      const cw = R3 * 0.72;
+      const chh = R3 * 0.95;
+      // brim
+      g.fillStyle = '#121218';
+      g.beginPath();
+      g.ellipse(0, 0, bw, R3 * 0.13, 0, 0, TAU);
+      g.fill();
+      // crown
+      const hg = g.createLinearGradient(-cw, 0, cw, 0);
+      hg.addColorStop(0, '#2c2c36');
+      hg.addColorStop(0.35, '#1a1a22');
+      hg.addColorStop(1, '#0c0c10');
+      g.fillStyle = hg;
+      g.beginPath();
+      g.moveTo(-cw, 0);
+      g.lineTo(-cw * 0.94, -chh);
+      g.ellipse(0, -chh, cw * 0.94, R3 * 0.1, 0, Math.PI, 0);
+      g.lineTo(cw, 0);
+      g.ellipse(0, 0, cw, R3 * 0.09, 0, 0, Math.PI);
+      g.closePath();
+      g.fill();
+      // band
+      g.fillStyle = m.main;
+      g.fillRect(-cw * 0.99, -R3 * 0.26, cw * 1.98, R3 * 0.14);
+      // a little snow on the brim
+      g.fillStyle = 'rgba(240,246,255,0.9)';
+      g.beginPath();
+      g.ellipse(-bw * 0.55, -R3 * 0.05, bw * 0.3, R3 * 0.06, 0, Math.PI, 0);
+      g.fill();
+      g.restore();
+      g.globalAlpha = 1;
+    }
+
+    // twig arms with little forks
+    const aa = grow(78, 82);
+    if (aa > 0) {
+      g.globalAlpha = aa;
+      g.strokeStyle = '#5b3d22';
+      g.lineCap = 'round';
+      for (const sd of [-1, 1]) {
+        const wave = sd > 0 ? Math.sin(t * 0.9) * 0.06 : 0;
+        const x0 = cx + sd * R2 * 0.82;
+        const y0 = c2 - R2 * 0.1;
+        const x1 = cx + sd * R2 * 2.0;
+        const y1 = c2 - R2 * (0.75 + wave);
+        g.lineWidth = Math.max(1.5, R2 * 0.07);
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.quadraticCurveTo((x0 + x1) / 2, y0 - R2 * 0.15, x1, y1);
+        g.stroke();
+        g.lineWidth = Math.max(1, R2 * 0.04);
+        const mx = x0 + (x1 - x0) * 0.62;
+        const my = y0 + (y1 - y0) * 0.62 - R2 * 0.06;
+        g.beginPath();
+        g.moveTo(mx, my);
+        g.lineTo(mx + sd * R2 * 0.22, my - R2 * 0.3);
+        g.moveTo(x1, y1);
+        g.lineTo(x1 + sd * R2 * 0.18, y1 - R2 * 0.12);
+        g.moveTo(x1, y1);
+        g.lineTo(x1 + sd * R2 * 0.05, y1 - R2 * 0.24);
+        g.stroke();
       }
+      g.globalAlpha = 1;
     }
   }
+  g.restore();
+}
+
+/** A colour a bit darker (k < 0) or lighter (k > 0). */
+function shadeColor(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1, 7), 16);
+  const f = (c: number) => Math.round(Math.max(0, Math.min(255, k < 0 ? c * (1 + k) : c + (255 - c) * k)));
+  return `rgb(${f((n >> 16) & 255)},${f((n >> 8) & 255)},${f(n & 255)})`;
 }
 
 export const snowfall: SceneModule = canvasScene('snowfall', (g, s, f) => {
@@ -196,7 +365,7 @@ export const snowfall: SceneModule = canvasScene('snowfall', (g, s, f) => {
   // the drifts grow with the snow that has fallen
   if (bool(s, 'drifts', true))
     drifts(g, s, v, m, Math.min(1, snowFallen(t, snowOf(s, m).flow ?? false) / 240));
-  if (v.role === 'main' && str(s, 'build', 'snowman') === 'snowman') snowman(g, s, v, m, f.time);
+  if (v.role === 'main' && str(s, 'build', 'none') === 'snowman') snowman(g, s, v, m, f.time);
 });
 
 // ---------------------------------------------------------------------------

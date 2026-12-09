@@ -6,7 +6,15 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { CARD_GOLD, drawGreetingCard, type CardPhoto } from '@spectrastage/theme-winter/card';
-import { drawGuestFx, FX_LABEL, FX_SEC, GUEST_FX, type GuestFx } from '@spectrastage/theme-winter/fx';
+import {
+  drawGuestFx,
+  FX_LABEL,
+  FX_SEC,
+  FX_WISH_MAX,
+  FX_WISHES,
+  GUEST_FX,
+  type GuestFx,
+} from '@spectrastage/theme-winter/fx';
 import { useT } from './lib/i18n.tsx';
 import { cutOutPeople, segmenter } from './lib/greetingPhotos.ts';
 
@@ -45,6 +53,9 @@ export default function GuestPage({ code }: { code: string }) {
   const [phase, setPhase] = useState<Phase>('loading');
   const [mode, setMode] = useState<'greet' | 'fx'>('greet');
   const [fx, setFx] = useState<GuestFx>('heart');
+  // the wish shown with the effect: one of the ready-made ones or the guest's own
+  const [wish, setWish] = useState<string>(FX_WISHES[0]);
+  const [ownWish, setOwnWish] = useState(false);
   const [weatherOk, setWeatherOk] = useState(true);
   const [wait, setWait] = useState<number | null>(null);
   const [name, setName] = useState(() => {
@@ -104,7 +115,7 @@ export default function GuestPage({ code }: { code: string }) {
       if (mode === 'fx') {
         // the chosen effect from its start, again and again
         const t = ((performance.now() - fxStart) / 1000) % (FX_SEC + 0.6);
-        drawGuestFx(g, w, h, fx, name.trim() || L('Your name', 'Dein Name'), t, FX_SEC, CARD_GOLD);
+        drawGuestFx(g, w, h, fx, name.trim(), wish.trim(), t, FX_SEC, CARD_GOLD);
         raf = requestAnimationFrame(draw);
         return;
       }
@@ -127,7 +138,7 @@ export default function GuestPage({ code }: { code: string }) {
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [pic, whole, name, text, phase, mode, fx, L]);
+  }, [pic, whole, name, text, phase, mode, fx, wish, L]);
 
   const onFile = async (f: File) => {
     setError(null);
@@ -267,7 +278,7 @@ export default function GuestPage({ code }: { code: string }) {
       {(phase === 'form' || phase === 'sending') && mode === 'fx' && (
         <div className="stack">
           <label>
-            {L('Your name (shown with it)', 'Dein Name (wird dazu angezeigt)')}
+            {L('Your name (optional, shown with it)', 'Dein Name (optional, wird dazu angezeigt)')}
             <input
               value={name}
               maxLength={40}
@@ -283,12 +294,49 @@ export default function GuestPage({ code }: { code: string }) {
               </button>
             ))}
           </div>
+          <div className="stack" style={{ gap: '0.4rem' }}>
+            <div className="muted small" style={{ fontWeight: 600 }}>
+              {L('Your wish', 'Dein Wunsch')}
+            </div>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {FX_WISHES.map((w) => (
+                <button
+                  key={w}
+                  className={`chip${!ownWish && wish === w ? ' on' : ''}`}
+                  onClick={() => {
+                    setOwnWish(false);
+                    setWish(w);
+                  }}
+                >
+                  {w}
+                </button>
+              ))}
+              <button
+                className={`chip${ownWish ? ' on' : ''}`}
+                onClick={() => {
+                  setOwnWish(true);
+                  setWish('');
+                }}
+              >
+                ✏️ {L('Own text', 'Eigener Text')}
+              </button>
+            </div>
+            {ownWish && (
+              <input
+                value={wish}
+                maxLength={FX_WISH_MAX}
+                placeholder={L('e.g. Thanks to the best team!', 'z. B. Danke an das beste Team!')}
+                onChange={(e) => setWish(e.target.value)}
+                autoFocus
+              />
+            )}
+          </div>
           <canvas ref={canvas} className="guest-preview" />
           {error && <p className="safety-note">{error}</p>}
           <button
             className="btn primary big"
-            disabled={!name.trim() || phase === 'sending'}
-            onClick={() => void post({ fx })}
+            disabled={(!name.trim() && !wish.trim()) || phase === 'sending'}
+            onClick={() => void post({ fx, text: wish.trim() })}
           >
             {phase === 'sending' ? L('Sending …', 'Sende …') : `${FX_LABEL[fx].icon} ${L('Send', 'Senden')}`}
           </button>

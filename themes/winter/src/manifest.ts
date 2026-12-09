@@ -198,7 +198,7 @@ export const winterManifest: ThemeManifest = {
             { value: 'snowman', label: L('Gets built at the main wall', 'Wird an der Hauptwand gebaut') },
             { value: 'none', label: L('None', 'Keiner') },
           ],
-          default: 'snowman',
+          default: 'none',
         },
       ],
     ),

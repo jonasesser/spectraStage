@@ -80,12 +80,24 @@ function sparks(
 /**
  * Draws one guest effect over a w × h picture. `t` = seconds since it started (0..dur).
  */
+/** Ready-made wishes the guest can pick for an effect (or write their own, ≤ 40 characters). */
+export const FX_WISHES = [
+  'Frohe Weihnachten',
+  'Frohes Fest',
+  'Schöne Feiertage',
+  'Guten Rutsch',
+  'Danke für dieses Jahr',
+  'Prost!',
+] as const;
+export const FX_WISH_MAX = 40;
+
 export function drawGuestFx(
   g: CanvasRenderingContext2D,
   w: number,
   h: number,
   kind: GuestFx,
   name: string,
+  wish: string,
   t: number,
   dur: number,
   c: CardColors,
@@ -143,11 +155,11 @@ export function drawGuestFx(
     g.stroke();
     g.globalAlpha = 1;
     sparks(g, w / 2, h * 0.42, u * 0.5, (t - 5.2) / 2, [RED, c.main, '#ffb3b8'], 7, 40);
-    signature(g, w, h * 0.8, u * 0.85, name, easeOut((t - 0.6) / 0.6) * out, c);
+    signature(g, w, h * 0.8, u * 0.85, name, wish, easeOut((t - 0.6) / 0.6) * out, c);
   } else if (kind === 'star') {
-    drawShootingStar(g, w, h, u, name, t, out, c);
+    drawShootingStar(g, w, h, u, name, wish, t, out, c);
   } else if (kind === 'firework') {
-    drawFirework(g, w, h, u, name, t, out, c);
+    drawFirework(g, w, h, u, name, wish, t, out, c);
   } else if (kind === 'snowball') {
     // comes from the distance (towards the wall) and splats – the name in the snow
     const fly = clamp01(t / 1.4);
@@ -188,16 +200,17 @@ export function drawGuestFx(
         );
         g.fill();
       }
-      if (name) {
+      const label = name || wish;
+      if (label) {
         g.font = `700 ${u * 0.055}px ${SANS}`;
         g.textAlign = 'center';
         g.textBaseline = 'middle';
         g.fillStyle = rgba('#1d3b6e', a * easeOut((it - 0.2) / 0.4));
-        g.fillText(name, w / 2, h * 0.42);
+        g.fillText(label, w / 2, h * 0.42, u * 0.34);
       }
     }
   } else if (kind === 'stamp') {
-    // a rubber stamp thumps onto the wall: "Frohe Weihnachten" with the name
+    // a rubber stamp thumps onto the wall: the wish with the name
     const down = clamp01((t - 0.3) / 0.35);
     const sc = 1.8 - 0.8 * down * down;
     const a = Math.min(1, down * 3) * out;
@@ -222,7 +235,7 @@ export function drawGuestFx(
     g.textAlign = 'center';
     g.textBaseline = 'middle';
     g.font = `800 ${u * 0.052}px ${SANS}`;
-    g.fillText('FROHE WEIHNACHTEN', 0, -bh * 0.17, bw * 0.9);
+    g.fillText((wish || 'Frohe Weihnachten').toUpperCase(), 0, -bh * 0.17, bw * 0.9);
     g.font = `600 ${u * 0.04}px ${SANS}`;
     g.fillText(name ? `★ ${name.toUpperCase()} ★` : '★ ★ ★', 0, bh * 0.2, bw * 0.9);
     g.globalAlpha = 1;
@@ -230,7 +243,7 @@ export function drawGuestFx(
     // a puff of glitter when it lands
     sparks(g, w / 2, h * 0.45, u * 0.45, (t - 0.65) / 1.2, [RED, c.main, c.hi], 5, 36, 0.2);
   } else {
-    drawDelivery(g, w, h, u, name, t, dur, c);
+    drawDelivery(g, w, h, u, name, wish, t, dur, c);
   }
   g.restore();
 }
@@ -255,6 +268,7 @@ function drawShootingStar(
   h: number,
   u: number,
   name: string,
+  wish: string,
   t: number,
   out: number,
   c: CardColors,
@@ -369,13 +383,15 @@ function drawShootingStar(
   }
   g.globalCompositeOperation = 'source-over';
 
-  // the name, written in gold from left to right as the star passes over it
-  if (!name) return;
+  // the name, written in gold from left to right as the star passes over it (no name: the wish)
+  const big = name || wish;
+  const small = name ? wish.toUpperCase() : '';
+  if (!big) return;
   const fs = u * 0.13;
   g.font = `italic 600 ${fs}px ${SERIF}`;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  const tw = Math.min(w * 0.85, g.measureText(name).width);
+  const tw = Math.min(w * 0.85, g.measureText(big).width);
   const ty = h * 0.56;
   const left = w / 2 - tw / 2;
   // how far the writing has got: follows the head, then completes
@@ -393,14 +409,14 @@ function drawShootingStar(
   g.shadowColor = rgba(c.main, 0.85 * out);
   g.shadowBlur = fs * 0.35;
   g.fillStyle = gr;
-  g.fillText(name, w / 2, ty, w * 0.85);
+  g.fillText(big, w / 2, ty, w * 0.85);
   g.shadowBlur = 0;
   g.restore();
   // the pen: a spark at the writing edge
   if (reveal > 0 && reveal < 1) glow(g, left + tw * reveal, ty, fs * 0.5, c.hi, 0.9 * out);
   // a fine line and the wish under it
   const la = easeOut((t - (T0 + TRAVEL * 0.8)) / 0.8) * out;
-  if (la > 0) {
+  if (la > 0 && small) {
     const lw = tw * 0.5 * la;
     const lg = g.createLinearGradient(w / 2 - lw, 0, w / 2 + lw, 0);
     lg.addColorStop(0, rgba(c.main, 0));
@@ -412,7 +428,7 @@ function drawShootingStar(
     (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing =
       `${(u * 0.006).toFixed(1)}px`;
     g.fillStyle = rgba(c.hi, 0.9 * la);
-    g.fillText('WÜNSCHT FROHE WEIHNACHTEN', w / 2, ty + fs * 0.95, w * 0.85);
+    g.fillText(small, w / 2, ty + fs * 0.95, w * 0.85);
     (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '0px';
   }
 }
@@ -500,6 +516,7 @@ function drawDelivery(
   h: number,
   u: number,
   name: string,
+  wish: string,
   t: number,
   dur: number,
   c: CardColors,
@@ -647,7 +664,7 @@ function drawDelivery(
   tg.addColorStop(0, c.hi);
   tg.addColorStop(1, c.main);
   g.fillStyle = tg;
-  g.fillText('Frohe Weihnachten', midX, contY + H * 0.36, contW * 0.6);
+  g.fillText(wish || 'Frohe Weihnachten', midX, contY + H * 0.36, contW * 0.6);
   g.font = `italic 600 ${H * 0.15}px ${SERIF}`;
   g.fillStyle = rgba(c.hi, 0.95);
   g.fillText(name ? `von ${name}` : 'an alle', midX, contY + H * 0.6, contW * 0.6);
@@ -896,17 +913,20 @@ function drawDelivery(
 // droop under gravity, change colour and crackle out (brightness rises gently – no flashes).
 // ---------------------------------------------------------------------------
 
-/** The name in gold with the wish under it (same signature as the shooting star). */
+/** The name in gold with the wish under it (no name: the wish in gold alone). */
 export function signature(
   g: CanvasRenderingContext2D,
   w: number,
   y: number,
   u: number,
   name: string,
+  wish: string,
   a: number,
   c: CardColors,
 ): void {
-  if (!name || a <= 0.01) return;
+  const big = name || wish;
+  const small = name ? wish.toUpperCase() : '';
+  if (!big || a <= 0.01) return;
   const fs = u * 0.1;
   g.save();
   g.font = `italic 600 ${fs}px ${SERIF}`;
@@ -919,12 +939,12 @@ export function signature(
   g.shadowColor = rgba(c.main, 0.8 * a);
   g.shadowBlur = fs * 0.35;
   g.fillStyle = gr;
-  g.fillText(name, w / 2, y, w * 0.85);
+  g.fillText(big, w / 2, y, w * 0.85);
   g.shadowBlur = 0;
   g.font = `500 ${u * 0.028}px ${SANS}`;
   (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(u * 0.005).toFixed(1)}px`;
   g.fillStyle = rgba(c.hi, 0.85 * a);
-  g.fillText('WÜNSCHT FROHE WEIHNACHTEN', w / 2, y + fs * 0.8, w * 0.85);
+  if (small) g.fillText(small, w / 2, y + fs * 0.8, w * 0.85);
   g.restore();
 }
 
@@ -934,6 +954,7 @@ function drawFirework(
   h: number,
   u: number,
   name: string,
+  wish: string,
   t: number,
   out: number,
   c: CardColors,
@@ -1008,5 +1029,5 @@ function drawFirework(
     }
   });
   g.globalCompositeOperation = 'source-over';
-  signature(g, w, h * 0.72, u, name, easeOut((t - 1.4) / 0.8) * out, c);
+  signature(g, w, h * 0.72, u, name, wish, easeOut((t - 1.4) / 0.8) * out, c);
 }

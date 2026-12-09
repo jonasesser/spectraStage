@@ -623,8 +623,9 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       return reply.code(201).send({ ok: true, wait: 0 });
     }
     if (body.fx) {
-      if (!body.name) throw new HubError(400, 'name', 'A name is needed for an effect');
-      body.text = '';
+      // the wish shown with it (short); name and wish may each be left out, not both
+      body.text = (body.text ?? '').slice(0, 40);
+      if (!body.name && !body.text.trim()) throw new HubError(400, 'empty', 'Nothing to send');
       delete body.photo;
       delete body.cut;
     } else {

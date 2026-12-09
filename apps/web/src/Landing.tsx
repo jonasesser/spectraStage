@@ -31,8 +31,15 @@ export default function Landing() {
   const [mode, setMode] = useState<Mode>(
     new URLSearchParams(location.search).has('invite') ? 'join' : 'create',
   );
-  const [name, setName] = useState(L('Halloween at our place', 'Halloween bei uns'));
   const [themeId, setThemeId] = useState(shownThemes()[0]?.id ?? 'halloween');
+  // the suggested name follows the chosen theme until the user types their own
+  const suggest = (id: string) =>
+    id === 'halloween'
+      ? L('Halloween at our place', 'Halloween bei uns')
+      : id === 'winter'
+        ? L('Christmas at our place', 'Weihnachten bei uns')
+        : L('Our show', 'Unsere Show');
+  const [name, setName] = useState(() => suggest(themeId));
   const [key, setKey] = useState('');
   const [code, setCode] = useState(new URLSearchParams(location.search).get('invite') ?? '');
   const [helper, setHelper] = useState('');
@@ -162,7 +169,10 @@ export default function Landing() {
                       type="button"
                       key={t.id}
                       className={t.id === themeId ? 'on' : ''}
-                      onClick={() => setThemeId(t.id)}
+                      onClick={() => {
+                        if (name === suggest(themeId)) setName(suggest(t.id));
+                        setThemeId(t.id);
+                      }}
                       role="radio"
                       aria-checked={t.id === themeId}
                     >
