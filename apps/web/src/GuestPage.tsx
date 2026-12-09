@@ -6,6 +6,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { CARD_GOLD, drawGreetingCard, type CardPhoto } from '@spectrastage/theme-winter/card';
+import { drawGuestFx, FX_LABEL, FX_SEC, GUEST_FX, type GuestFx } from '@spectrastage/theme-winter/fx';
 import { useT } from './lib/i18n.tsx';
 import { cutOutPeople, segmenter } from './lib/greetingPhotos.ts';
 
@@ -42,7 +43,17 @@ function encodeCut(c: HTMLCanvasElement): string {
 export default function GuestPage({ code }: { code: string }) {
   const L = useT();
   const [phase, setPhase] = useState<Phase>('loading');
-  const [name, setName] = useState('');
+  const [mode, setMode] = useState<'greet' | 'fx'>('greet');
+  const [fx, setFx] = useState<GuestFx>('heart');
+  const [weatherOk, setWeatherOk] = useState(true);
+  const [wait, setWait] = useState<number | null>(null);
+  const [name, setName] = useState(() => {
+    try {
+      return localStorage.getItem('guestName') ?? '';
+    } catch {
+      return '';
+    }
+  });
   const [text, setText] = useState('');
   const [pic, setPic] = useState<Pic | null>(null);
   const [cutting, setCutting] = useState(false);
@@ -58,8 +69,9 @@ export default function GuestPage({ code }: { code: string }) {
     void fetch(`/api/guest/${encodeURIComponent(code)}`)
       .then(async (r) => {
         if (!r.ok) return setPhase('invalid');
-        const d = (await r.json()) as { open: boolean };
+        const d = (await r.json()) as { open: boolean; weather?: boolean };
         setPhase(d.open ? 'form' : 'closed');
+        setWeatherOk(d.weather !== false);
         // get the cut-out ready while the guest is typing
         void segmenter('light');
       })
@@ -72,6 +84,7 @@ export default function GuestPage({ code }: { code: string }) {
     if (!c) return;
     let raf = 0;
     const start = startRef.current;
+    const fxStart = performance.now();
     const draw = () => {
       const w = c.clientWidth;
       const h = Math.round(w * 0.75);
@@ -88,6 +101,13 @@ export default function GuestPage({ code }: { code: string }) {
       bg.addColorStop(1, '#07122a');
       g.fillStyle = bg;
       g.fillRect(0, 0, w, h);
+      if (mode === 'fx') {
+        // the chosen effect from its start, again and again
+        const t = ((performance.now() - fxStart) / 1000) % (FX_SEC + 0.6);
+        drawGuestFx(g, w, h, fx, name.trim() || L('Your name', 'Dein Name'), t, FX_SEC, CARD_GOLD);
+        raf = requestAnimationFrame(draw);
+        return;
+      }
       const photo: CardPhoto | null = pic
         ? pic.cut && !whole
           ? { img: pic.cut, aspect: pic.cut.width / pic.cut.height, cut: true }
@@ -107,7 +127,7 @@ export default function GuestPage({ code }: { code: string }) {
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [pic, whole, name, text, phase]);
+  }, [pic, whole, name, text, phase, mode, fx, L]);
 
   const onFile = async (f: File) => {
     setError(null);
@@ -123,6 +143,38 @@ export default function GuestPage({ code }: { code: string }) {
     } finally {
       setCutting(false);
     }
+  };
+
+  const post = async (extra: Record<string, unknown>) => {
+    setError(null);
+    setPhase('sending');
+    try {
+      localStorage.setItem('guestName', name.trim());
+    } catch {
+      /* private mode */
+    }
+    const r = await fetch(`/api/guest/${encodeURIComponent(code)}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: name.trim(), ...extra }),
+    }).catch(() => null);
+    if (r?.ok) {
+      const d = (await r.json().catch(() => ({}))) as { wait?: number | null };
+      setWait(typeof d.wait === 'number' ? d.wait : null);
+      setPhase('done');
+      return;
+    }
+    setPhase('form');
+    setError(
+      r?.status === 429
+        ? L(
+            'A lot is going on right now – please try again in a minute.',
+            'Gerade ist viel los – bitte in einer Minute nochmal.',
+          )
+        : r?.status === 403
+          ? L('Not possible right now.', 'Gerade nicht möglich.')
+          : L('Sending failed – please try again.', 'Senden fehlgeschlagen – bitte nochmal versuchen.'),
+    );
   };
 
   const send = async () => {
@@ -184,17 +236,101 @@ export default function GuestPage({ code }: { code: string }) {
         <div className="stack">
           <p className="guest-done">
             ✨{' '}
-            {L(
-              'Thank you! Your greeting appears on the wall in a moment.',
-              'Danke! Dein Gruß erscheint gleich an der Wand.',
-            )}
+            {mode === 'fx'
+              ? L(
+                  'Thank you! It comes up on the wall – with your name.',
+                  'Danke! Es kommt an der Wand – mit deinem Namen.',
+                )
+              : L(
+                  'Thank you! Your greeting appears on the wall in a moment.',
+                  'Danke! Dein Gruß erscheint gleich an der Wand.',
+                )}
+            {wait !== null && wait > 5
+              ? ` ${L(`(in about ${Math.ceil(wait / 10) * 10} s)`, `(in etwa ${Math.ceil(wait / 10) * 10} s)`)}`
+              : ''}
           </p>
           <button className="btn primary big" onClick={again}>
-            {L('Send another one', 'Noch einen Gruß senden')}
+            {L('Send another one', 'Noch etwas senden')}
           </button>
         </div>
       )}
       {(phase === 'form' || phase === 'sending') && (
+        <div className="row" role="group" style={{ marginBottom: '0.8rem' }}>
+          <button className={`chip${mode === 'greet' ? ' on' : ''}`} onClick={() => setMode('greet')}>
+            ✍️ {L('Greeting', 'Gruß')}
+          </button>
+          <button className={`chip${mode === 'fx' ? ' on' : ''}`} onClick={() => setMode('fx')}>
+            ✨ {L('Just an effect', 'Nur ein Effekt')}
+          </button>
+        </div>
+      )}
+      {(phase === 'form' || phase === 'sending') && mode === 'fx' && (
+        <div className="stack">
+          <label>
+            {L('Your name (shown with it)', 'Dein Name (wird dazu angezeigt)')}
+            <input
+              value={name}
+              maxLength={40}
+              autoComplete="given-name"
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <div className="guest-fx">
+            {GUEST_FX.map((k) => (
+              <button key={k} className={`chip${fx === k ? ' on' : ''}`} onClick={() => setFx(k)}>
+                <span style={{ fontSize: '1.4rem' }}>{FX_LABEL[k].icon}</span>{' '}
+                {L(FX_LABEL[k].en, FX_LABEL[k].de)}
+              </button>
+            ))}
+          </div>
+          <canvas ref={canvas} className="guest-preview" />
+          {error && <p className="safety-note">{error}</p>}
+          <button
+            className="btn primary big"
+            disabled={!name.trim() || phase === 'sending'}
+            onClick={() => void post({ fx })}
+          >
+            {phase === 'sending' ? L('Sending …', 'Sende …') : `${FX_LABEL[fx].icon} ${L('Send', 'Senden')}`}
+          </button>
+          {weatherOk && (
+            <div className="stack" style={{ marginTop: '0.8rem' }}>
+              <div className="muted small" style={{ fontWeight: 600 }}>
+                {L(
+                  'Or wish something for everyone (changes slowly):',
+                  'Oder etwas für alle wünschen (ändert sich langsam):',
+                )}
+              </div>
+              <div className="guest-fx">
+                {(
+                  [
+                    ['snowMore', '❄️', 'More snow', 'Mehr Schnee'],
+                    ['snowLess', '☀️', 'Less snow', 'Weniger Schnee'],
+                    ['gold', '🟡', 'Gold', 'Gold'],
+                    ['silver', '⚪', 'Silver', 'Silber'],
+                    ['warm', '🔴', 'Warm white & red', 'Warmweiß & Rot'],
+                    ['blue', '🔵', 'Royal blue', 'Königsblau'],
+                  ] as const
+                ).map(([k, icon, en, de]) => (
+                  <button
+                    key={k}
+                    className="chip"
+                    disabled={!name.trim() || phase === 'sending'}
+                    onClick={() => void post({ wish: k })}
+                  >
+                    <span style={{ fontSize: '1.2rem' }}>{icon}</span> {L(en, de)}
+                  </button>
+                ))}
+              </div>
+              {!name.trim() && (
+                <span className="muted small">
+                  {L('Enter your name first.', 'Zuerst deinen Namen eingeben.')}
+                </span>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+      {(phase === 'form' || phase === 'sending') && mode === 'greet' && (
         <div className="stack">
           <label>
             {L('Your name (optional)', 'Dein Name (optional)')}

@@ -16,9 +16,11 @@ import {
   rgba,
   smooth,
   snow,
+  snowFallen,
   snowOf,
   speedOf,
   stars,
+  str,
   view,
   type Mood,
   type View,
@@ -30,10 +32,12 @@ import { ceilingPart, floorPart, glints } from './parts.ts';
 // ---------------------------------------------------------------------------
 
 /** Soft snow drifts along the bottom of the walls (continuous across them). */
-function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood): void {
+function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, grow: number): void {
+  if (grow <= 0.01) return;
   const base = v.walls.y + v.walls.h;
   const P = v.wrap ? v.wrap.w : 37;
   const hAt = (x: number) =>
+    grow *
     v.walls.h *
     (0.045 +
       0.025 * Math.sin((TAU * 2 * x) / P + 1.3) +
@@ -61,16 +65,138 @@ function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood): vo
   g.stroke();
 }
 
+/**
+ * A snowman is built at the foot of the main wall while it snows (standing on the drift, so he
+ * looks upright from everywhere in the room): the big ball is rolled, then the middle and the
+ * head, then coal eyes, carrot, buttons, scarf and hat – and then he stays.
+ */
+function snowman(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, t: number): void {
+  // built along with the snow that has fallen (no snow yet – no snowman yet)
+  const t0 = 25;
+  const fallen = snowFallen(t, snowOf(s, m).flow ?? false);
+  if (fallen < t0) return;
+  const lt = fallen - t0;
+  const grow = (a: number, b: number) => Math.min(1, Math.max(0, (lt - a) / (b - a)));
+  const ease = (x: number) => 1 - Math.pow(1 - x, 3);
+  // in proportion to the wall: about a fifth of its height
+  const S = (v.walls.h / 6) * 1.25;
+  const r1 = 0.26 * S * ease(grow(0, 30));
+  const r2 = 0.195 * S * ease(grow(28, 48));
+  const r3 = 0.14 * S * ease(grow(46, 62));
+  if (r1 <= 0.01) return;
+  // at the foot of the main wall, a bit to the left, standing in the drift
+  const X = v.main.x + v.main.w * 0.22;
+  const Y = v.walls.y + v.walls.h - v.walls.h * 0.035;
+  if (X < v.r.x - 1 || X > v.r.x + v.r.w + 1) return;
+  const P = v.ppm;
+  const q = g;
+  const fx = v.X(X);
+  const fy = v.Y(Y);
+  {
+    const ball = (cy: number, r: number) => {
+      if (r <= 0.005) return;
+      const gr = q.createRadialGradient(fx - r * P * 0.35, cy - r * P * 0.4, r * P * 0.1, fx, cy, r * P);
+      gr.addColorStop(0, rgba('#ffffff', 0.95));
+      gr.addColorStop(0.7, rgba(m.snow, 0.8));
+      gr.addColorStop(1, rgba('#9fb4d8', 0.7));
+      q.fillStyle = gr;
+      q.beginPath();
+      q.arc(fx, cy, r * P, 0, TAU);
+      q.fill();
+      q.strokeStyle = rgba(m.main, 0.5);
+      q.lineWidth = Math.max(1, P * 0.008 * S);
+      q.stroke();
+    };
+    const c1 = fy - r1 * P * 0.92;
+    const c2 = c1 - (r1 + r2 * 0.8) * P;
+    const c3 = c2 - (r2 + r3 * 0.8) * P;
+    ball(c1, r1);
+    ball(c2, r2);
+    ball(c3, r3);
+    const dot = (x: number, y: number, r: number, a: number, col = '#1a1a22') => {
+      if (a <= 0) return;
+      q.globalAlpha = a;
+      q.fillStyle = col;
+      q.beginPath();
+      q.arc(x, y, r, 0, TAU);
+      q.fill();
+      q.globalAlpha = 1;
+    };
+    if (r3 > 0.09) {
+      const fa = grow(62, 66);
+      dot(fx - r3 * P * 0.35, c3 - r3 * P * 0.2, P * 0.014 * S, fa);
+      dot(fx + r3 * P * 0.35, c3 - r3 * P * 0.2, P * 0.014 * S, fa);
+      // carrot
+      const ca = grow(66, 70);
+      if (ca > 0) {
+        q.globalAlpha = ca;
+        q.fillStyle = '#ff8a2a';
+        q.beginPath();
+        q.moveTo(fx, c3 - r3 * P * 0.02);
+        q.lineTo(fx + r3 * P * 0.9, c3 + r3 * P * 0.1);
+        q.lineTo(fx, c3 + r3 * P * 0.16);
+        q.closePath();
+        q.fill();
+        q.globalAlpha = 1;
+      }
+      for (let i = 0; i < 3; i++)
+        dot(fx, c2 - r2 * P * 0.4 + i * r2 * P * 0.4, P * 0.013 * S, grow(70 + i, 71 + i));
+      // scarf (gently waving) in the accent colour
+      const sa = grow(74, 78);
+      if (sa > 0) {
+        q.globalAlpha = sa;
+        q.fillStyle = m.accent === m.main ? '#c23a46' : m.accent;
+        q.fillRect(fx - r2 * P * 0.85, c2 - r2 * P * 1.0, r2 * P * 1.7, P * 0.04 * S);
+        const wave = Math.sin(t * 1.6) * P * 0.02 * S;
+        q.fillRect(fx + r2 * P * 0.3 + wave, c2 - r2 * P * 1.0, P * 0.04 * S, P * 0.14 * S);
+        q.globalAlpha = 1;
+      }
+      // hat
+      const ha = grow(78, 82);
+      if (ha > 0) {
+        q.globalAlpha = ha;
+        q.fillStyle = '#15151c';
+        q.fillRect(fx - r3 * P * 0.95, c3 - r3 * P * 0.85, r3 * P * 1.9, P * 0.022 * S);
+        q.fillRect(fx - r3 * P * 0.6, c3 - r3 * P * 0.85 - P * 0.13 * S, r3 * P * 1.2, P * 0.13 * S);
+        q.fillStyle = m.main;
+        q.fillRect(fx - r3 * P * 0.6, c3 - r3 * P * 0.85 - P * 0.035 * S, r3 * P * 1.2, P * 0.02 * S);
+        q.globalAlpha = 1;
+      }
+      // twig arms
+      const aa = grow(82, 86);
+      if (aa > 0) {
+        q.globalAlpha = aa;
+        q.strokeStyle = '#6b4a2b';
+        q.lineWidth = Math.max(1.5, P * 0.018 * S);
+        q.lineCap = 'round';
+        for (const sd of [-1, 1]) {
+          q.beginPath();
+          q.moveTo(fx + sd * r2 * P * 0.8, c2);
+          q.lineTo(fx + sd * r2 * P * 2.1, c2 - r2 * P * (0.9 + 0.1 * Math.sin(t + sd)));
+          q.stroke();
+        }
+        q.globalAlpha = 1;
+      }
+    }
+  }
+}
+
 export const snowfall: SceneModule = canvasScene('snowfall', (g, s, f) => {
   const v = view(s);
   const m = mood(s);
   const t = f.time * speedOf(s);
-  if (v.role === 'ground') return floorPart(g, s, v, m, t, 'snow');
+  if (v.role === 'ground') {
+    floorPart(g, s, v, m, t, 'snow');
+    return;
+  }
   if (v.role === 'ceiling') return ceilingPart(g, s, v, m, t);
   background(g, s, v, m);
   if (bool(s, 'stars', true)) stars(g, s, v, m, t, 0.8, 0.45);
   snow(g, s, v, t, snowOf(s, m));
-  if (bool(s, 'drifts', true)) drifts(g, s, v, m);
+  // the drifts grow with the snow that has fallen
+  if (bool(s, 'drifts', true))
+    drifts(g, s, v, m, Math.min(1, snowFallen(t, snowOf(s, m).flow ?? false) / 240));
+  if (v.role === 'main' && str(s, 'build', 'snowman') === 'snowman') snowman(g, s, v, m, f.time);
 });
 
 // ---------------------------------------------------------------------------

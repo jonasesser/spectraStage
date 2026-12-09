@@ -7,6 +7,7 @@
 import type { DrawState, SceneGreeting, SceneModule } from '@spectrastage/engine';
 import { canvasScene } from '@spectrastage/engine';
 import { drawGreetingCard } from '../card.ts';
+import { drawGuestFx, GUEST_FX, type GuestFx } from '../fx.ts';
 import { background, mood, snow, snowOf, speedOf, stars, view, type Mood } from '../kit.ts';
 import { bokehLayer } from './landscape.ts';
 import { ceilingPart, floorPart } from './parts.ts';
@@ -16,9 +17,11 @@ function current(s: DrawState, now: number): { g: SceneGreeting; t: number; dur:
   const G = s.greetings;
   if (!G) return null;
   const L = G.slotMs();
-  for (const g of G.list())
-    if (g.slot !== undefined && now >= g.slot && now < g.slot + L)
-      return { g, t: (now - g.slot) / 1000, dur: L / 1000 };
+  for (const g of G.list()) {
+    const d = g.dur ?? L;
+    if (g.slot !== undefined && now >= g.slot && now < g.slot + d)
+      return { g, t: (now - g.slot) / 1000, dur: d / 1000 };
+  }
   return null;
 }
 
@@ -53,6 +56,16 @@ export const greetingPop: SceneModule = canvasScene('greetingPop', (g, s, f) => 
   const cur = current(s, f.showTime);
   if (!cur) return;
   const m = mood(s);
+  if (cur.g.fx) {
+    // a guest's effect: over the scene, with the sender's name
+    if ((GUEST_FX as readonly string[]).includes(cur.g.fx))
+      drawGuestFx(g, s.w, s.h, cur.g.fx as GuestFx, cur.g.name, cur.t, cur.dur, {
+        main: m.main,
+        hi: m.hi,
+        deep: m.deep,
+      });
+    return;
+  }
   const fade = Math.min(1, cur.t / 0.6, (cur.dur - cur.t) / 0.6);
   backing(g, s, Math.max(0, fade));
   const u = Math.min(s.w, s.h);
@@ -71,7 +84,8 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
   stars(g, s, v, m, t, 0.6, 0.45);
   bokehLayer(g, s, v, m, t * 0.6, 0.35, 0.8, 0.6);
   snow(g, s, v, t, { ...snowOf(s, m, 0.5), near: false });
-  const list = s.greetings?.list() ?? [];
+  const all = s.greetings?.list() ?? [];
+  const list = all.filter((x) => !x.fx);
   const L = s.greetings?.slotMs() ?? 12000;
   // nothing yet: just the winter night
   if (!list.length) return;
@@ -80,9 +94,13 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
   const slotT = Math.floor(f.showTime / L);
   const off = v.role === 'main' ? 0 : 1 + v.idx;
   if (v.role === 'side' && list.length < 2) return;
+  // (an effect running right now is shown by the play-in over this scene)
+  const live = cur && !cur.g.fx ? cur : null;
   const it =
-    v.role === 'main' && cur ? cur.g : list[(((slotT + off * 3) % list.length) + list.length) % list.length]!;
-  const lt = v.role === 'main' && cur ? cur.t : (f.showTime - slotT * L) / 1000;
+    v.role === 'main' && live
+      ? live.g
+      : list[(((slotT + off * 3) % list.length) + list.length) % list.length]!;
+  const lt = v.role === 'main' && live ? live.t : (f.showTime - slotT * L) / 1000;
   const dur = L / 1000;
   const u = Math.min(s.w, s.h);
   const bw = Math.min(s.w * 0.86, u * 1.1);

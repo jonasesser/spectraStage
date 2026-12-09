@@ -40,6 +40,8 @@ export interface AppContext {
 
 const VERSION = '1.0.0';
 const nameSchema = z.string().trim().min(1).max(60);
+/** Guest text without control characters (line breaks stay). */
+const cleanText = (v: string) => [...v].filter((ch) => ch.charCodeAt(0) >= 32 || ch === '\n').join('');
 
 export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<AppContext> {
   const app = Fastify({
@@ -459,7 +461,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     const { code } = z.object({ code: z.string().max(64) }).parse(req.params);
     const sid = hub.guestSession(code);
     if (!sid) return reply.code(404).send({ error: 'not_found', message: 'Link not valid' });
-    return { open: hub.guestOpen(sid) };
+    return { open: hub.guestOpen(sid), weather: hub.guestWeatherAllowed(sid) };
   });
 
   app.post('/api/guest/:code', { bodyLimit: 10 * 1024 * 1024 }, async (req, reply) => {
@@ -485,10 +487,41 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         /** The guest wants the whole photo shown. */
         whole: z.boolean().optional(),
         aspect: z.number().min(0.1).max(10).optional(),
-        consent: z.literal(true),
+        /** Only an effect (heart, firework …) with the name instead of a greeting. */
+        fx: z.enum(['heart', 'star', 'firework', 'snowball', 'stamp', 'truck']).optional(),
+        /** A wish for the whole show: more / less snow or a colour mood. */
+        wish: z.enum(['snowMore', 'snowLess', 'gold', 'silver', 'warm', 'blue']).optional(),
+        consent: z.literal(true).optional(),
       })
       .parse(req.body);
-    if (!body.text && !body.photo) throw new HubError(400, 'empty', 'Nothing to send');
+    if (body.wish) {
+      if (!body.name) throw new HubError(400, 'name', 'A name is needed');
+      const r = hub.guestWeather(
+        sid,
+        cleanText(body.name).replace(/\n/g, ' '),
+        body.wish === 'snowMore'
+          ? { snow: 1 }
+          : body.wish === 'snowLess'
+            ? { snow: -1 }
+            : { mood: body.wish },
+      );
+      if (r !== 'ok')
+        throw new HubError(
+          r === 'busy' ? 429 : 403,
+          r,
+          r === 'busy' ? 'Just changed – try again soon' : 'Not possible',
+        );
+      return reply.code(201).send({ ok: true, wait: 0 });
+    }
+    if (body.fx) {
+      if (!body.name) throw new HubError(400, 'name', 'A name is needed for an effect');
+      body.text = '';
+      delete body.photo;
+      delete body.cut;
+    } else {
+      if (!body.consent) throw new HubError(400, 'consent', 'Consent needed');
+      if (!body.text && !body.photo) throw new HubError(400, 'empty', 'Nothing to send');
+    }
     const id = randomBytes(9).toString('base64url');
     let file: string | null = null;
     if (body.photo) {
@@ -507,15 +540,15 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         }
       });
     }
-    const clean = (v: string) => [...v].filter((ch) => ch.charCodeAt(0) >= 32 || ch === '\n').join('');
     const r = hub.addGreeting(sid, {
       id,
-      name: clean(body.name).replace(/\n/g, ' '),
-      text: clean(body.text),
+      name: cleanText(body.name).replace(/\n/g, ' '),
+      text: cleanText(body.text),
       photo: !!file,
       ...(file && body.aspect ? { aspect: body.aspect } : {}),
       ...(file && body.cut && !body.whole ? { cut: true } : {}),
       ...(file && body.whole ? { whole: true } : {}),
+      ...(body.fx ? { fx: body.fx } : {}),
     });
     if (r !== 'ok') {
       if (file) hub.onGreetingGone?.(sid, id);
@@ -600,9 +633,9 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       ...g,
     }));
     const csv = [
-      'nr;zeit;name;text;foto',
+      'nr;zeit;name;text;foto;effekt',
       ...rows.map((r) =>
-        [r.nr, new Date(r.at).toISOString(), r.name, r.text, r.photo ? r.file : '']
+        [r.nr, new Date(r.at).toISOString(), r.name, r.text, r.photo ? r.file : '', r.fx ?? '']
           .map((v) => `"${String(v).replace(/"/g, '""').replace(/\n/g, ' ')}"`)
           .join(';'),
       ),

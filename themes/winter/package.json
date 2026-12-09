@@ -6,7 +6,8 @@
   "exports": {
     "./manifest": "./src/manifest.ts",
     "./runtime": "./src/runtime.ts",
-    "./card": "./src/card.ts"
+    "./card": "./src/card.ts",
+    "./fx": "./src/fx.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

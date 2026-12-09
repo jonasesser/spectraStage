@@ -523,6 +523,10 @@ export const GreetingSchema = z.object({
   cut: z.boolean().optional(),
   /** The guest chose to show the whole photo (never cut out). */
   whole: z.boolean().optional(),
+  /** Instead of a greeting: a little effect with the sender's name (heart, firework …). */
+  fx: z.enum(['heart', 'star', 'firework', 'snowball', 'stamp', 'truck']).optional(),
+  /** How long its turn lasts (ms), set together with the slot. */
+  dur: z.number().optional(),
   /** When it is shown (show time, ms) – set when it gets its turn in the queue. */
   slot: z.number().optional(),
   hidden: z.boolean().optional(),
@@ -650,11 +654,33 @@ export const SessionStateSchema = z.object({
       qr: z.boolean(),
       /** Own short link for the QR code (it must lead to the guest link). */
       qrUrl: z.string().max(200).optional(),
+      /** Guests may wish for more / less snow and another colour mood (default: yes). */
+      weather: z.boolean().optional(),
+    })
+    .nullable()
+    .optional(),
+  /**
+   * What the guests wished for (more / less snow, another colour mood): every change glides from
+   * the value at `at` to `to` over a while – nothing ever switches abruptly.
+   */
+  weather: z
+    .object({
+      snow: z.object({ from: z.number(), to: z.number(), at: z.number() }).optional(),
+      mood: z.object({ from: z.string().max(20), to: z.string().max(20), at: z.number() }).optional(),
+      /** Who wished it (shown on the wall for a moment). */
+      note: z
+        .object({
+          name: z.string().max(40),
+          kind: z.enum(['snowMore', 'snowLess', 'mood']),
+          value: z.string().max(20),
+          at: z.number(),
+        })
+        .optional(),
     })
     .nullable()
     .optional(),
   /** Greetings of the guests (photos live on the server; kept until deleted – for a video later). */
-  greetings: z.array(GreetingSchema).max(600).optional(),
+  greetings: z.array(GreetingSchema).max(1200).optional(),
   devices: z.array(DeviceSchema),
   controllers: z.array(ControllerSchema),
   lastChange: z.object({ actor: z.string(), at: z.number(), summary: z.string() }).nullable(),
@@ -712,7 +738,10 @@ export const CommandSchema = z.discriminatedUnion('t', [
     qr: z.boolean().optional(),
     /** '' = the plain guest link. */
     qrUrl: z.string().max(200).optional(),
+    weather: z.boolean().optional(),
   }),
+  /** Back to the scenes' own snow and colours (glides back too). */
+  z.object({ t: z.literal('weather.reset') }),
   /** A new guest link (the old one stops working). */
   z.object({ t: z.literal('guest.newLink') }),
   z.object({ t: z.literal('greeting.hide'), id: z.string().max(40), hidden: z.boolean() }),

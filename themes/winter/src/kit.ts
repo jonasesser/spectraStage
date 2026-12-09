@@ -90,8 +90,42 @@ export const MOODS: Record<string, Mood> = {
   },
 };
 
+const moodMix = new Map<string, Mood>();
+
+function blendMood(a: Mood, b: Mood, k: number): Mood {
+  return {
+    bgTop: mix(a.bgTop, b.bgTop, k),
+    bgBottom: mix(a.bgBottom, b.bgBottom, k),
+    main: mix(a.main, b.main, k),
+    hi: mix(a.hi, b.hi, k),
+    deep: mix(a.deep, b.deep, k),
+    accent: mix(a.accent, b.accent, k),
+    snow: mix(a.snow, b.snow, k),
+    lights: a.lights.map((c, i) => mix(c, b.lights[i % b.lights.length]!, k)),
+  };
+}
+
+/**
+ * The colour mood: the scene's own – or, when the guests wished for another one, gliding over
+ * to it (in small steps, so the light sprites stay few).
+ */
 export function mood(s: DrawState): Mood {
-  return MOODS[str(s, 'mood', 'gold')] ?? MOODS.gold!;
+  const own = str(s, 'mood', 'gold');
+  const w = s.greetings?.weather().mood;
+  if (!w) return MOODS[own] ?? MOODS.gold!;
+  const from = w.from || own;
+  const to = w.to || own;
+  const k = Math.round(w.k * 24) / 24;
+  if (k <= 0 || from === to) return MOODS[k >= 1 ? to : from] ?? MOODS.gold!;
+  if (k >= 1) return MOODS[to] ?? MOODS.gold!;
+  const key = `${from}|${to}|${k}`;
+  let m = moodMix.get(key);
+  if (!m) {
+    m = blendMood(MOODS[from] ?? MOODS.gold!, MOODS[to] ?? MOODS.gold!, k);
+    if (moodMix.size > 400) moodMix.clear();
+    moodMix.set(key, m);
+  }
+  return m;
 }
 
 export function speedOf(s: DrawState): number {
@@ -136,6 +170,7 @@ export function sprite(kind: SpriteKind, color: string): HTMLCanvasElement {
   const key = `${kind}|${color}`;
   let c = sprites.get(key);
   if (c) return c;
+  if (sprites.size > 900) sprites.clear();
   c = document.createElement('canvas');
   c.width = c.height = SPRITE_PX;
   const g = c.getContext('2d')!;
@@ -429,14 +464,39 @@ export interface SnowOpts {
   near?: boolean;
   /** Look of the flakes: soft dots, ice crystals or little stars. */
   style?: 'soft' | 'crystal' | 'star';
+  /** Snow comes and goes: none at first, slowly more, now and then it stops for a while. */
+  flow?: boolean;
+}
+
+/**
+ * The calm course of the snow over a scene (0..1): nothing at first, the first single flakes after
+ * ~15 s, full after ~2 min; then every ~7 min it eases off, stops for a while and starts again.
+ */
+/** How much snow has fallen after t seconds (seconds of full snowfall). */
+export function snowFallen(t: number, flow: boolean): number {
+  if (!flow) return t;
+  let f = 0;
+  for (let x = 0; x < t; x += 5) f += snowFlow(x) * Math.min(5, t - x);
+  return f;
+}
+
+export function snowFlow(t: number): number {
+  const start = smooth(15, 130, t);
+  const P = 420;
+  const k = mod(t - 130, P);
+  const rest =
+    t < 130 ? 1 : k < 230 ? 1 : k < 300 ? 1 - smooth(230, 300, k) : k < 350 ? 0 : smooth(350, 420, k);
+  return start * (0.03 + 0.97 * rest);
 }
 
 /** Falling snow on walls, settling flakes on the floor, flakes coming down from the ceiling. */
-export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: number, o: SnowOpts): void {
+export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: number, oIn: SnowOpts): void {
+  if (v.role === 'main') weatherNote(g, s);
+  const o = oIn.flow ? { ...oIn, amount: oIn.amount * snowFlow(t) } : oIn;
+  if (v.role === 'ground') return groundSnow(g, s, v, t, oIn, 0.45 + 0.55 * s.quality);
   if (o.amount <= 0.01) return;
   const alpha = o.alpha ?? 1;
   const q = 0.45 + 0.55 * s.quality;
-  if (v.role === 'ground') return groundSnow(g, s, v, t, o, q);
   if (v.role === 'ceiling') return ceilingSnow(g, s, v, t, o, q);
   const top = v.walls.y - 0.4;
   const span = v.walls.h + 0.8;
@@ -445,7 +505,10 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
   const margin = 0.4 + Math.abs(o.wind) * span * 0.35;
   const c0 = Math.floor((v.r.x - margin) / cw);
   const c1 = Math.ceil((v.r.x + v.r.w + margin) / cw);
-  const perCell = Math.round(26 * o.amount * q * span * cw);
+  // flakes for the most snow there can be; the amount decides how many show (an amount that
+  // changes makes flakes appear / go one by one – never a jump)
+  const want = SNOW_DENSITY * Math.min(MAX_SNOW, o.amount) * q * span * cw;
+  const perCell = Math.ceil(SNOW_DENSITY * MAX_SNOW * q * span * cw);
   const cache = memo(s, `snow:${perCell}:${cw.toFixed(3)}:${v.seed}`, () => new Map<number, Flake[]>());
   for (let c = c0; c <= c1; c++) {
     const key = ring ? mod(c, ring) : c;
@@ -454,14 +517,17 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
       list = cellFlakes(v.seed, key, perCell, cw);
       cache.set(key, list);
     }
-    for (const f of list) {
+    for (let fi = 0; fi < list.length && fi < want + 1; fi++) {
+      const f = list[fi]!;
+      const show = Math.min(1, want - fi);
+      if (show <= 0) break;
       if (f.layer === 2 && o.near === false) continue;
       const yy = top + mod(f.y * span + f.v * t, span);
       const prog = (yy - top) / span;
       const x = c * cw + f.x + Math.sin(t * f.sf + f.ph) * f.sway + o.wind * prog * span * 0.35;
       if (x < v.r.x - 0.3 || x > v.r.x + v.r.w + 0.3 || yy < v.r.y - 0.3 || yy > v.r.y + v.r.h + 0.3)
         continue;
-      const fade = smooth(0, 0.06, prog) * (1 - smooth(0.92, 1, prog));
+      const fade = smooth(0, 0.06, prog) * (1 - smooth(0.92, 1, prog)) * show;
       const px = v.X(x);
       const py = v.Y(yy);
       const rad = Math.max(0.8, f.r * v.ppm);
@@ -481,7 +547,7 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
             t * 0.25 + f.ph,
           );
       } else if (f.layer === 1 && style !== 'soft') {
-        const r = Math.max(4, rad * 2.6);
+        const r = Math.max(3.5, rad * 2.2);
         if (style === 'star') {
           const tw = 0.6 + 0.4 * Math.sin(t * 3 + f.ph * 5);
           blit(g, 'star', o.color, px, py, r * 1.3, 0.9 * tw * alpha * fade, f.ph);
@@ -493,7 +559,69 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
   }
 }
 
-/** Seen from above: flakes drift down onto the floor, sit for a moment and melt away. */
+/** Value noise in world meters (smooth, 0..1). */
+function vnoise(x: number, y: number, seed: number): number {
+  const xi = Math.floor(x);
+  const yi = Math.floor(y);
+  const fx = x - xi;
+  const fy = y - yi;
+  const h = (i: number, j: number) => hash01(seed + i * 374761393 + j * 668265263);
+  const u = fx * fx * (3 - 2 * fx);
+  const w = fy * fy * (3 - 2 * fy);
+  const a = h(xi, yi) + (h(xi + 1, yi) - h(xi, yi)) * u;
+  const b = h(xi, yi + 1) + (h(xi + 1, yi + 1) - h(xi, yi + 1)) * u;
+  return a + (b - a) * w;
+}
+
+const COVER_STAGES = 6;
+
+/**
+ * Stages of the snow cover on a floor (from a dusting to a closed blanket): pictures computed once
+ * (world-fixed noise, deeper towards the wall where the drifts on the wall end).
+ */
+function coverStages(s: DrawState, v: View): HTMLCanvasElement[] {
+  return memo(s, `cover:${v.seed}`, () => {
+    // soft by nature: computed small and drawn scaled up (smooth edges, no blocks)
+    const W = Math.max(8, Math.min(160, Math.round(v.r.w * 14)));
+    const H = Math.max(8, Math.min(160, Math.round(v.r.h * 14)));
+    const val = new Float32Array(W * H);
+    // the edge at the main wall: the floor laid out below the main wall touches it at its top
+    const wallY = v.main.y + v.main.h;
+    for (let j = 0; j < H; j++)
+      for (let i = 0; i < W; i++) {
+        const x = v.r.x + ((i + 0.5) / W) * v.r.w;
+        const y = v.r.y + ((j + 0.5) / H) * v.r.h;
+        // mostly: deepest at the wall, thinner towards the room; a little unevenness on top
+        const fromWall = Math.min(1, Math.abs(y - wallY) / Math.max(1, v.r.h));
+        const n = 0.5 * vnoise(x * 0.7, y * 0.7, v.seed) + 0.5 * vnoise(x * 1.9, y * 1.9, v.seed + 7);
+        val[j * W + i] = 0.72 * (1 - fromWall) + 0.28 * n;
+      }
+    return Array.from({ length: COVER_STAGES }, (_, st) => {
+      const thr = 1 - ((st + 1) / COVER_STAGES) * 1.0;
+      const c = document.createElement('canvas');
+      c.width = W;
+      c.height = H;
+      const g = c.getContext('2d')!;
+      const im = g.createImageData(W, H);
+      for (let p = 0; p < W * H; p++) {
+        const a = Math.max(0, Math.min(1, (val[p]! - thr) / 0.3));
+        const sm = a * a * (3 - 2 * a);
+        im.data[p * 4] = 226 + Math.round(16 * sm);
+        im.data[p * 4 + 1] = 234 + Math.round(12 * sm);
+        im.data[p * 4 + 2] = 252;
+        im.data[p * 4 + 3] = Math.round(sm * 85);
+      }
+      g.putImageData(im, 0, 0);
+      return c;
+    });
+  });
+}
+
+/**
+ * On the floor snow does not move: flakes land and stay, a blanket builds up slowly (patches that
+ * grow together, deepest along the wall where the drifts on the wall continue). How far it has
+ * got follows the scene time and the amount of snow – so it never jumps.
+ */
 function groundSnow(
   g: CanvasRenderingContext2D,
   s: DrawState,
@@ -502,31 +630,36 @@ function groundSnow(
   o: SnowOpts,
   q: number,
 ): void {
-  const n = Math.round(14 * o.amount * q * v.r.w * v.r.h);
-  const life = 5;
+  const amount = Math.min(MAX_SNOW, o.amount);
+  // how much has fallen so far (the snow comes slowly at first): the blanket only grows, never jumps
+  const fallen = snowFallen(t, !!o.flow);
+  const cover = Math.min(1, fallen / 300) * Math.min(0.85, 0.3 + 0.4 * amount);
+  const stages = coverStages(s, v);
+  const pos = cover * COVER_STAGES;
+  const k = Math.floor(pos);
+  g.save();
+  g.imageSmoothingEnabled = true;
+  g.imageSmoothingQuality = 'high';
+  if (k > 0) {
+    g.globalAlpha = (o.alpha ?? 1) * 1;
+    g.drawImage(stages[Math.min(COVER_STAGES - 1, k - 1)]!, 0, 0, s.w, s.h);
+  }
+  if (k < COVER_STAGES && pos - k > 0.01) {
+    g.globalAlpha = (o.alpha ?? 1) * (pos - k);
+    g.drawImage(stages[k]!, 0, 0, s.w, s.h);
+  }
+  g.restore();
+  // single flakes that landed and stay where they are (more and more, until the blanket takes over)
+  const n = Math.min(700 * q, (t * 1.4 * amount * (v.r.w * v.r.h)) / 12);
+  const st = o.style ?? 'crystal';
   for (let i = 0; i < n; i++) {
-    const h = (k: number) => hash01(v.seed * 13 + i * 7919 + k * 104729 + v.idx * 31);
-    const p = mod(t / life + h(1), 1);
-    const cyc = Math.floor(t / life + h(1));
-    const hh = (k: number) => hash01(v.seed + i * 131 + cyc * 7919 + k * 15485863);
-    const x = v.r.x + hh(2) * v.r.w + o.wind * p * 0.3;
-    const y = v.r.y + hh(3) * v.r.h;
-    // falls in (shrinks onto the floor), rests, melts
-    const land = smooth(0, 0.25, p);
-    const a = land * (1 - smooth(0.6, 1, p));
-    const rad = v.ppm * (0.012 + hh(4) * 0.012) * (1 + (1 - land) * 1.6);
-    const st = o.style ?? 'crystal';
-    const kind = st === 'soft' || hh(5) < 0.5 ? 'dot' : st === 'star' ? 'star' : 'flake';
-    blit(
-      g,
-      kind,
-      o.color,
-      v.X(x),
-      v.Y(y),
-      rad * (kind === 'dot' ? 1.5 : 2.6),
-      a * 0.75 * (o.alpha ?? 1),
-      hh(6) * 6,
-    );
+    const h = (kk: number) => hash01(v.seed * 13 + i * 7919 + kk * 104729 + v.idx * 31);
+    const landedAt = i / Math.max(1e-3, (1.4 * amount * (v.r.w * v.r.h)) / 12);
+    const a = Math.min(1, (t - landedAt) / 0.4) * (0.55 + 0.35 * h(4)) * (1 - 0.6 * cover) * (o.alpha ?? 1);
+    if (a <= 0.02) continue;
+    const kind = st === 'soft' || h(5) < 0.6 ? 'dot' : st === 'star' ? 'star' : 'flake';
+    const rad = v.ppm * (0.01 + h(3) * 0.012) * (kind === 'dot' ? 1.5 : 2.4);
+    blit(g, kind, o.color, v.X(v.r.x + h(1) * v.r.w), v.Y(v.r.y + h(2) * v.r.h), rad, a, h(6) * 6);
   }
 }
 
@@ -539,7 +672,7 @@ function ceilingSnow(
   o: SnowOpts,
   q: number,
 ): void {
-  const n = Math.round(10 * o.amount * q * v.r.w * v.r.h);
+  const n = 7 * Math.min(MAX_SNOW, o.amount) * q * v.r.w * v.r.h;
   const cx = v.r.x + v.r.w / 2;
   const cy = v.r.y + v.r.h / 2;
   const life = 4;
@@ -554,7 +687,7 @@ function ceilingSnow(
     const x = sx + (sx - cx) * grow * 0.5;
     const y = sy + (sy - cy) * grow * 0.5;
     const rad = v.ppm * (0.008 + grow * 0.05);
-    const a = smooth(0, 0.2, p) * (1 - smooth(0.75, 1, p));
+    const a = smooth(0, 0.2, p) * (1 - smooth(0.75, 1, p)) * Math.min(1, n - i);
     const st = o.style ?? 'crystal';
     const kind = st === 'soft' ? (grow > 0.6 ? 'bokeh' : 'dot') : st === 'star' ? 'star' : 'flake';
     blit(
@@ -570,14 +703,19 @@ function ceilingSnow(
   }
 }
 
-/** The snow options from the common scene params. */
+/** Flakes per m² of wall at amount 1 (gentle), and the most there can be. */
+const SNOW_DENSITY = 11;
+const MAX_SNOW = 3;
+
+/** The snow options from the common scene params (times what the guests wished for). */
 export function snowOf(s: DrawState, m: Mood, scale = 1): SnowOpts {
   const st = str(s, 'flakes', 'crystal');
   return {
-    amount: num(s, 'snow', 1) * scale,
+    amount: num(s, 'snow', 1) * scale * (s.greetings?.weather().snow ?? 1),
     wind: num(s, 'wind', 0.15),
     color: m.snow,
     style: st === 'soft' || st === 'star' ? st : 'crystal',
+    flow: str(s, 'snowFlow', 'calm') === 'calm',
   };
 }
 
@@ -611,4 +749,44 @@ export interface BrandTexts {
   subtitle: string;
   footer: string;
   logo: { img: CanvasImageSource; aspect: number } | null;
+}
+
+const MOOD_NAME: Record<string, string> = {
+  gold: 'Gold',
+  silver: 'Silber',
+  warm: 'Warmweiß',
+  blue: 'Königsblau',
+};
+
+/** Who wished for more / less snow or other colours – shown for a few seconds on the main wall. */
+function weatherNote(g: CanvasRenderingContext2D, s: DrawState): void {
+  const n = s.greetings?.weather().note;
+  if (!n || n.age > 7 || n.age < 0) return;
+  const a = smooth(0, 0.6, n.age) * (1 - smooth(6, 7, n.age));
+  const txt =
+    n.kind === 'snowMore'
+      ? `❄️  ${n.name} wünscht sich mehr Schnee`
+      : n.kind === 'snowLess'
+        ? `☀️  ${n.name} wünscht sich weniger Schnee`
+        : `🎨  ${n.name} taucht den Abend in ${MOOD_NAME[n.value] ?? n.value}`;
+  const u = Math.min(s.w, s.h);
+  const px = u * 0.038;
+  g.save();
+  g.font = `600 ${px}px ${SANS}`;
+  const w = Math.min(s.w * 0.9, g.measureText(txt).width + px * 1.8);
+  const x = s.w / 2;
+  const y = s.h * 0.9;
+  g.globalAlpha = a;
+  g.fillStyle = 'rgba(0,0,0,0.6)';
+  g.beginPath();
+  g.roundRect(x - w / 2, y - px, w, px * 2, px);
+  g.fill();
+  g.strokeStyle = 'rgba(233,195,122,0.8)';
+  g.lineWidth = Math.max(1, px * 0.06);
+  g.stroke();
+  g.fillStyle = '#fff1d2';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.fillText(txt, x, y + px * 0.05, w - px);
+  g.restore();
 }

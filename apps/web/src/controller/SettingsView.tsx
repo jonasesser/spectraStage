@@ -878,6 +878,22 @@ function GuestWall({ L }: { L: Tr }) {
           </span>
         </div>
       )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={gw.weather !== false}
+          onChange={(e) => store.send({ t: 'guest.setup', weather: e.target.checked })}
+        />
+        {L(
+          'Guests may wish for more / less snow and other colours (it glides slowly)',
+          'Gäste dürfen mehr / weniger Schnee und andere Farben wünschen (ändert sich langsam)',
+        )}
+      </label>
+      {state.weather && (
+        <button className="btn ghost" onClick={() => store.send({ t: 'weather.reset' })}>
+          {L('Back to the scenes’ own snow and colours', 'Zurück zu Schnee und Farben der Szenen')}
+        </button>
+      )}
       <Slider
         label={L('Each greeting shows for', 'Jeder Gruß wird gezeigt für')}
         value={gw.sec}

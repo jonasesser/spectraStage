@@ -43,6 +43,19 @@ const FLAKES: ParamDef = {
   ],
   default: 'crystal',
 };
+const FLOW: ParamDef = {
+  key: 'snowFlow',
+  label: L('Snowfall', 'Schneefall'),
+  type: 'select',
+  options: [
+    {
+      value: 'calm',
+      label: L('Calm: starts slowly, pauses now and then', 'Ruhig: beginnt langsam, pausiert ab und zu'),
+    },
+    { value: 'steady', label: L('Steady', 'Gleichmäßig') },
+  ],
+  default: 'calm',
+};
 const WIND: ParamDef = {
   key: 'wind',
   label: L('Wind', 'Wind'),
@@ -93,7 +106,7 @@ const TEXTS: ParamDef[] = [
     default: 'show',
   },
 ];
-const base = [MOOD, SPEED, SNOW, FLAKES, WIND, GLOW];
+const base = [MOOD, SPEED, SNOW, FLOW, FLAKES, WIND, GLOW];
 
 function world(
   id: string,
@@ -178,6 +191,16 @@ export const winterManifest: ThemeManifest = {
       [
         { key: 'stars', label: L('Stars', 'Sterne'), type: 'boolean', default: true },
         { key: 'drifts', label: L('Snow drifts', 'Schneewehen'), type: 'boolean', default: true },
+        {
+          key: 'build',
+          label: L('Snowman', 'Schneemann'),
+          type: 'select',
+          options: [
+            { value: 'snowman', label: L('Gets built at the main wall', 'Wird an der Hauptwand gebaut') },
+            { value: 'none', label: L('None', 'Keiner') },
+          ],
+          default: 'snowman',
+        },
       ],
     ),
     world(

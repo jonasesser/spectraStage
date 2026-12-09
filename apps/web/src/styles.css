@@ -1216,3 +1216,15 @@ body,
 .guest-done {
   font-size: 1.15rem;
 }
+.guest-fx {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem;
+}
+.guest-fx .chip {
+  justify-content: flex-start;
+  min-height: 48px;
+  width: 100%;
+  white-space: normal;
+  text-align: left;
+}

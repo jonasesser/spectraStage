@@ -539,7 +539,7 @@ describe('greeting wall', () => {
     expect((await owner.cmd({ t: 'guest.setup', open: true })).type).toBe('ack');
     await owner.wait((m) => m.type === 'snapshot' && !!m.state.guestWall);
     const code = owner.state!.guestWall!.code;
-    expect((await api('GET', `/api/guest/${code}`)).data).toEqual({ open: true });
+    expect((await api('GET', `/api/guest/${code}`)).data).toEqual({ open: true, weather: true });
     expect((await api('GET', `/api/guest/${'x'.repeat(24)}`)).status).toBe(404);
     // consent is required
     expect((await api('POST', `/api/guest/${code}`, { text: 'Hallo' })).status).toBe(400);
@@ -575,6 +575,23 @@ describe('greeting wall', () => {
     expect(buf.readUInt32LE(0)).toBe(0x04034b50);
     expect(buf.includes(Buffer.from('fotos/001-Anna.jpg'))).toBe(true);
     expect(buf.includes(Buffer.from('freigestellt/001-Anna.png'))).toBe(true);
+    // an effect needs a name and gets its own (shorter) turn after the greeting
+    expect((await api('POST', `/api/guest/${code}`, { fx: 'truck' })).status).toBe(400);
+    const fx = await api('POST', `/api/guest/${code}`, { fx: 'truck', name: 'Ben' });
+    expect(fx.status).toBe(201);
+    await owner.wait(
+      (m) => m.type === 'snapshot' && !!m.state.greetings?.some((x) => x.fx === 'truck' && !!x.slot),
+    );
+    const t = owner.state!.greetings!.find((x) => x.fx === 'truck')!;
+    expect(t).toMatchObject({ name: 'Ben', dur: 8000 });
+    expect(t.slot).toBeGreaterThanOrEqual(g.slot! + 12000);
+    // a wish for everyone glides (from / to / at) and names the guest; one at a time
+    expect((await api('POST', `/api/guest/${code}`, { wish: 'snowMore', name: 'Cem' })).status).toBe(201);
+    await owner.wait((m) => m.type === 'snapshot' && !!m.state.weather?.snow);
+    expect(owner.state!.weather!.snow).toMatchObject({ from: 1 });
+    expect(owner.state!.weather!.snow!.to).toBeCloseTo(1.35);
+    expect(owner.state!.weather!.note).toMatchObject({ name: 'Cem', kind: 'snowMore' });
+    expect((await api('POST', `/api/guest/${code}`, { wish: 'silver', name: 'Dana' })).status).toBe(429);
     // closed: no more greetings; a new link replaces the old one
     await owner.cmd({ t: 'guest.setup', open: false });
     expect((await api('POST', `/api/guest/${code}`, { text: 'x', consent: true })).status).toBe(403);

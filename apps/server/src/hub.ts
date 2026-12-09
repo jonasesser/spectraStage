@@ -14,6 +14,8 @@ import {
   pruneCues,
   surfacesForSides,
   showCatalog,
+  weatherK,
+  weatherSnow,
   worldLayout,
   type Command,
   type ControllerSecrets,
@@ -27,6 +29,10 @@ import {
   type ThemeCatalog,
 } from '@spectrastage/shared';
 import type { Store, TokenRow } from './db.ts';
+import type { Greeting } from '@spectrastage/shared';
+
+/** How long a guest effect (heart, firework …) plays (ms) – same as FX_SEC of the winter theme. */
+const FX_MS = 8000;
 import type { Config } from './config.ts';
 import { randomBytes } from 'node:crypto';
 import { codeMatches, hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
@@ -184,6 +190,10 @@ export class Hub {
     return ls?.state.guestWall?.code === code ? id : null;
   }
 
+  guestWeatherAllowed(sessionId: string): boolean {
+    return (this.live.get(sessionId) ?? this.load(sessionId))?.state.guestWall?.weather !== false;
+  }
+
   guestOpen(sessionId: string): boolean {
     return !!(this.live.get(sessionId) ?? this.load(sessionId))?.state.guestWall?.open;
   }
@@ -199,11 +209,15 @@ export class Hub {
       aspect?: number;
       cut?: boolean;
       whole?: boolean;
+      fx?: Greeting['fx'];
     },
-  ): 'ok' | 'closed' | 'full' {
+  ): 'ok' | 'closed' | 'full' | 'busy' {
     const ls = this.live.get(sessionId) ?? this.load(sessionId);
     if (!ls?.state.guestWall?.open) return 'closed';
-    if ((ls.state.greetings ?? []).length >= 600) return 'full';
+    const all = ls.state.greetings ?? [];
+    if (all.length >= 1200 || (!g.fx && all.filter((x) => !x.fx).length >= 600)) return 'full';
+    // effects: not when the queue is already long (greetings always get in)
+    if (g.fx && this.queueEnd(ls.state) - this.now() > 150_000) return 'busy';
     const next = structuredClone(ls.state);
     next.greetings = [
       ...(next.greetings ?? []),
@@ -216,11 +230,61 @@ export class Hub {
         ...(g.aspect ? { aspect: g.aspect } : {}),
         ...(g.cut ? { cut: true } : {}),
         ...(g.whole ? { whole: true } : {}),
+        ...(g.fx ? { fx: g.fx } : {}),
       },
     ];
     this.commit(ls, next, 'system', 'greeting');
     this.pumpGreetings(ls);
     return 'ok';
+  }
+
+  /**
+   * A guest wishes for more / less snow or another colour mood: it glides there (never a jump).
+   * One wish at a time (a short pause between wishes), always with the guest's name on the wall.
+   */
+  guestWeather(
+    sessionId: string,
+    name: string,
+    wish: { snow: 1 | -1 } | { mood: string },
+  ): 'ok' | 'closed' | 'off' | 'busy' {
+    const ls = this.live.get(sessionId) ?? this.load(sessionId);
+    const gw = ls?.state.guestWall;
+    if (!ls || !gw?.open) return 'closed';
+    if (gw.weather === false) return 'off';
+    const now = this.now();
+    const w = ls.state.weather ?? {};
+    if (w.note && now - w.note.at < 15_000) return 'busy';
+    const next = structuredClone(ls.state);
+    const nw = { ...(next.weather ?? {}) };
+    if ('snow' in wish) {
+      const cur = w.snow ? weatherSnow(w.snow, now) : 1;
+      const to = Math.max(0.25, Math.min(1.8, cur + wish.snow * 0.35));
+      nw.snow = { from: cur, to, at: now };
+      nw.note = { name, kind: wish.snow > 0 ? 'snowMore' : 'snowLess', value: to.toFixed(2), at: now };
+    } else {
+      // from where the colours are right now (half-way through a change: the nearer one)
+      const from = w.mood ? (weatherK(w.mood.at, now) < 0.5 ? w.mood.from : w.mood.to) : '';
+      nw.mood = { from, to: wish.mood, at: now };
+      nw.note = { name, kind: 'mood', value: wish.mood, at: now };
+    }
+    next.weather = nw;
+    this.commit(ls, next, 'system', 'guest weather');
+    return 'ok';
+  }
+
+  /** When the last queued greeting / effect ends (show time ms). */
+  queueEnd(st: SessionState): number {
+    let end = 0;
+    for (const g of st.greetings ?? []) if (g.slot !== undefined) end = Math.max(end, g.slot + (g.dur ?? 0));
+    const pending = (st.greetings ?? []).filter((g) => g.slot === undefined && !g.hidden);
+    const L = (st.guestWall?.sec ?? 12) * 1000;
+    return Math.max(end, this.now()) + pending.reduce((n, g) => n + (g.fx ? FX_MS : L), 0);
+  }
+
+  /** Seconds until this greeting / effect is shown (null: not queued yet). */
+  waitFor(sessionId: string, id: string): number | null {
+    const g = this.live.get(sessionId)?.state.greetings?.find((x) => x.id === id);
+    return g?.slot === undefined ? null : Math.max(0, Math.round((g.slot - this.now()) / 1000));
   }
 
   /** A projector PC cut the people out of a greeting photo (stored by the caller). */
@@ -272,8 +336,11 @@ export class Hub {
     const next = structuredClone(st);
     const first = at;
     for (const p of pending) {
-      next.greetings!.find((x) => x.id === p.id)!.slot = at;
-      at += L;
+      const q = next.greetings!.find((x) => x.id === p.id)!;
+      const d = p.fx ? FX_MS : L;
+      q.slot = at;
+      q.dur = d;
+      at += d;
     }
     const seed = newSeed();
     for (const t of next.surfaces.filter((x) => targets.some((y) => y.id === x.id))) {

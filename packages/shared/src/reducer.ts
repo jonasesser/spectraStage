@@ -70,6 +70,20 @@ export interface ReducerContext {
   newSecret?: () => string;
 }
 
+/** How long a change of the guest weather glides (ms). */
+export const WEATHER_RAMP_MS = 25_000;
+
+/** Smooth 0..1 progress of a weather change. */
+export function weatherK(at: number, now: number): number {
+  const t = Math.max(0, Math.min(1, (now - at) / WEATHER_RAMP_MS));
+  return t * t * (3 - 2 * t);
+}
+
+/** The snow factor right now (1 = the scene's own amount). */
+export function weatherSnow(w: { from: number; to: number; at: number }, now: number): number {
+  return w.from + (w.to - w.from) * weatherK(w.at, now);
+}
+
 /** Longest a private branding may stay on the server (ms). */
 export const BRAND_MAX_MS = 30 * 86400_000;
 /** Default lifetime of a new private branding (ms). */
@@ -704,6 +718,7 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       if (cmd.sec !== undefined) gw.sec = cmd.sec;
       if (cmd.where !== undefined) gw.where = cmd.where;
       if (cmd.qr !== undefined) gw.qr = cmd.qr;
+      if (cmd.weather !== undefined) gw.weather = cmd.weather;
       if (cmd.qrUrl !== undefined) {
         const u = cmd.qrUrl.trim();
         if (u && !/^https:\/\/[^\s]+$/i.test(u)) fail('invalid', 'Short link must start with https://');
@@ -712,6 +727,17 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       }
       state.guestWall = gw;
       return res('greeting wall');
+    }
+    case 'weather.reset': {
+      const w = state.weather;
+      if (!w) return res('no guest weather', { changed: false });
+      // glide back: snow to the scenes' own amount, colours to the scenes' own mood
+      const cur = w.snow ? weatherSnow(w.snow, ctx.now) : 1;
+      state.weather = {
+        snow: { from: cur, to: 1, at: ctx.now },
+        ...(w.mood ? { mood: { from: w.mood.to, to: '', at: ctx.now } } : {}),
+      };
+      return res('guest weather reset');
     }
     case 'guest.newLink':
       if (!state.guestWall) return res('no greeting wall', { changed: false });

@@ -29,6 +29,8 @@ import {
   faceLocal,
   dirFromAngles,
   facePoint,
+  weatherK,
+  weatherSnow,
   roomRay,
   boxFrame,
   faceWall,
@@ -855,6 +857,17 @@ export class StageRenderer {
   private readonly greetings: SceneGreetings = {
     list: () => (this.state?.greetings ?? []).filter((g) => !g.hidden),
     slotMs: () => (this.state?.guestWall?.sec ?? 12) * 1000,
+    weather: () => {
+      const w = this.state?.weather;
+      const now = this.opts.now();
+      return {
+        snow: w?.snow ? weatherSnow(w.snow, now) : 1,
+        mood: w?.mood ? { from: w.mood.from, to: w.mood.to, k: weatherK(w.mood.at, now) } : null,
+        note: w?.note
+          ? { name: w.note.name, kind: w.note.kind, value: w.note.value, age: (now - w.note.at) / 1000 }
+          : null,
+      };
+    },
     photo: (id) => {
       const g = this.state?.greetings?.find((x) => x.id === id);
       if (!g?.photo) return null;

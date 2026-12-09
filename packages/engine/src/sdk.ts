@@ -72,6 +72,10 @@ export interface SceneGreeting {
   aspect?: number;
   /** When it is (or was) shown – show time ms; undefined while waiting. */
   slot?: number;
+  /** How long its turn lasts (ms). */
+  dur?: number;
+  /** A little effect with the sender's name instead of a greeting. */
+  fx?: string;
 }
 
 export interface SceneGreetings {
@@ -79,6 +83,15 @@ export interface SceneGreetings {
   list(): readonly SceneGreeting[];
   /** How long each one is shown (ms). */
   slotMs(): number;
+  /**
+   * What the guests wished for, gliding: snow factor (1 = the scene's own), colour mood blend
+   * ('' = the scene's own mood) and who wished it last (age in s).
+   */
+  weather(): {
+    snow: number;
+    mood: { from: string; to: string; k: number } | null;
+    note: { name: string; kind: string; value: string; age: number } | null;
+  };
   /** The photo once loaded – the people cut out when possible (null: none / loading). */
   photo(id: string): { img: CanvasImageSource; aspect: number; cut: boolean } | null;
 }
