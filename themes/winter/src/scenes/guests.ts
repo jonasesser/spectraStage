@@ -179,8 +179,9 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
   stars(g, s, v, m, t, 0.6, 0.45);
   bokehLayer(g, s, v, m, t * 0.6, 0.35, 0.8, 0.6);
   snow(g, s, v, t, { ...snowOf(s, m, 0.5), near: false });
+  // all of them in turn: greeting cards and the guests' effects (played once more, with the name)
   const all = s.greetings?.list() ?? [];
-  const list = all.filter((x) => !x.fx);
+  const list = all.filter((x) => !x.fx || (GUEST_FX as readonly string[]).includes(x.fx));
   const L = s.greetings?.slotMs() ?? 12000;
   // nothing yet: just the winter night
   if (!list.length) return;
@@ -189,7 +190,8 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
   const slotT = Math.floor(f.showTime / L);
   const off = v.role === 'main' ? 0 : 1 + v.idx;
   if (v.role === 'side' && list.length < 2) return;
-  // (an effect running right now is shown by the play-in over this scene)
+  // (a new effect running right now is shown by the play-in over this scene)
+  if (cur?.g.fx && v.role === 'main') return;
   const live = cur && !cur.g.fx ? cur : null;
   const it =
     v.role === 'main' && live
@@ -197,6 +199,11 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
       : list[(((slotT + off * 3) % list.length) + list.length) % list.length]!;
   const lt = v.role === 'main' && live ? live.t : (f.showTime - slotT * L) / 1000;
   const dur = L / 1000;
+  if (it.fx) {
+    if (v.role === 'side' && (it.fx === 'truck' || it.fx === 'star')) return; // those cross the walls
+    playFx(g, s, { g: it, t: lt, dur }, m);
+    return;
+  }
   const u = Math.min(s.w, s.h);
   const bw = Math.min(s.w * 0.86, u * 1.1);
   const bh = Math.min(s.h * 0.86, u * 0.95);
