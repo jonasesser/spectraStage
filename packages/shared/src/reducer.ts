@@ -66,6 +66,8 @@ export interface ReducerContext {
    * private themes that code opens. Without it, unlocking fails.
    */
   unlockThemes?: string[];
+  /** A new secret for links handed out to guests (server only). */
+  newSecret?: () => string;
 }
 
 /** Longest a private branding may stay on the server (ms). */
@@ -690,6 +692,51 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       if (!state.brand) return res('no branding', { changed: false });
       state.brand = null;
       return res('branding removed');
+    case 'guest.setup': {
+      const gw = state.guestWall ?? {
+        code: ctx.newSecret?.() ?? fail('unavailable', 'Not available'),
+        open: true,
+        sec: 12,
+        where: 'main' as const,
+        qr: true,
+      };
+      if (cmd.open !== undefined) gw.open = cmd.open;
+      if (cmd.sec !== undefined) gw.sec = cmd.sec;
+      if (cmd.where !== undefined) gw.where = cmd.where;
+      if (cmd.qr !== undefined) gw.qr = cmd.qr;
+      if (cmd.qrUrl !== undefined) {
+        const u = cmd.qrUrl.trim();
+        if (u && !/^https:\/\/[^\s]+$/i.test(u)) fail('invalid', 'Short link must start with https://');
+        if (u) gw.qrUrl = u;
+        else delete gw.qrUrl;
+      }
+      state.guestWall = gw;
+      return res('greeting wall');
+    }
+    case 'guest.newLink':
+      if (!state.guestWall) return res('no greeting wall', { changed: false });
+      state.guestWall = {
+        ...state.guestWall,
+        code: ctx.newSecret?.() ?? fail('unavailable', 'Not available'),
+      };
+      return res('new guest link');
+    case 'greeting.hide':
+    case 'greeting.replay': {
+      const g =
+        (state.greetings ?? []).find((x) => x.id === cmd.id) ?? fail('unknown_greeting', 'Unknown greeting');
+      if (cmd.t === 'greeting.hide') g.hidden = cmd.hidden;
+      else {
+        delete g.slot;
+        g.hidden = false;
+      }
+      return res(cmd.t === 'greeting.hide' ? 'greeting hidden' : 'greeting again');
+    }
+    case 'greeting.delete':
+      state.greetings = (state.greetings ?? []).filter((x) => x.id !== cmd.id);
+      return res('greeting deleted');
+    case 'greeting.deleteAll':
+      state.greetings = [];
+      return res('all greetings deleted');
     case 'ghost.deleteAll':
       state.ghosts = [];
       state.ghostFlights = [];

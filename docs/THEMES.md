@@ -59,3 +59,13 @@ side catches their light as they pass.
 corners of its place on the surface, through the projector pose or corner calibration) and keeps it
 in step with the show clock. It cannot go through WebGL: masks, soft edges and mesh fine-tuning do
 not apply to it. For exact projection, upload the video file instead (play-in videos).
+
+## Greeting wall (guest greetings)
+
+Settings → Guest greetings creates a secret guest link (`/g/<code>`; put it into your own short
+link / QR code). Guests send name, greeting and a photo without an account; on the phone the people
+are cut out (MediaPipe), the guest sees a preview exactly as on the wall and sends only after
+agreeing for everybody on the photo. New greetings get fixed time slots and are played in over the
+running scene (`winter/greetingPop`) on the main wall or all walls; the world scene
+`winter/greetingWall` shows them all in turn with the QR code. Greetings are kept until deleted;
+"Download all" gives a ZIP (texts as JSON/CSV, photos, cut-outs) for a video after the party.

@@ -53,7 +53,15 @@ import {
   type ThemeCatalog,
   type Viewport,
 } from '@spectrastage/shared';
-import type { FaceBox, SceneInstance, SceneBrand, ScenePhotos, SceneVideos, ThemeRuntime } from './sdk.ts';
+import type {
+  FaceBox,
+  SceneInstance,
+  SceneBrand,
+  SceneGreetings,
+  ScenePhotos,
+  SceneVideos,
+  ThemeRuntime,
+} from './sdk.ts';
 import { canvasTexture } from './sceneKit.ts';
 import { buildWarpMesh, warpPoint } from './warp.ts';
 import {
@@ -129,6 +137,14 @@ export interface GhostPicture {
   raw?: CanvasImageSource & { width: number; height: number };
   readonly face?: FaceBox | null;
 }
+
+/** Greeting photo loader: the picture once loaded (`cut`: people without background). */
+export type GreetingPhotoFn = (
+  id: string,
+  cutOnServer: boolean,
+  /** false: the guest wants the whole photo – never cut it out. */
+  mayCut: boolean,
+) => { img: CanvasImageSource; cut: boolean; aspect?: number } | null;
 
 /** An embedded video (YouTube) playing on a surface this projector shows. */
 export interface EmbedSlot {
@@ -834,6 +850,28 @@ export class StageRenderer {
     return o ? [o.x, o.y] : null;
   }
 
+  private greetingPhoto: GreetingPhotoFn | null = null;
+  private guestQr: (() => { size: number; dark(x: number, y: number): boolean } | null) | null = null;
+  /** The guests' greetings for scenes (state + photo loader). */
+  private readonly greetings: SceneGreetings = {
+    list: () => (this.state?.greetings ?? []).filter((g) => !g.hidden),
+    slotMs: () => (this.state?.guestWall?.sec ?? 12) * 1000,
+    photo: (id) => {
+      const g = this.state?.greetings?.find((x) => x.id === id);
+      if (!g?.photo) return null;
+      const p = this.greetingPhoto?.(id, !!g.cut, !g.whole) ?? null;
+      return p ? { img: p.img, cut: p.cut, aspect: p.aspect ?? g.aspect ?? 1 } : null;
+    },
+    qr: () => (this.state?.guestWall?.open && this.state.guestWall.qr ? (this.guestQr?.() ?? null) : null),
+  };
+  /** Loader of greeting photos (`cut`: a cut-out version exists on the server). */
+  setGreetingPhotos(fn: GreetingPhotoFn | null): void {
+    this.greetingPhoto = fn;
+  }
+  /** QR code of the guest link (computed by the app). */
+  setGuestQr(fn: (() => { size: number; dark(x: number, y: number): boolean } | null) | null): void {
+    this.guestQr = fn;
+  }
   /** Loader of the branding logo (a picture once loaded, null while loading). */
   setBrandLogo(fn: ((id: string) => CanvasImageSource | null) | null): void {
     this.logoImage = fn;
@@ -2065,6 +2103,7 @@ export class StageRenderer {
           photos: this.photos,
           videos: this.videos,
           brand: this.brand,
+          greetings: this.greetings,
         });
         layer.disposeSlot(layer.previous);
         const elapsed = now - active.startedAt;
@@ -2117,6 +2156,7 @@ export class StageRenderer {
           photos: this.photos,
           videos: this.videos,
           brand: this.brand,
+          greetings: this.greetings,
           transparent: true,
         });
         layer.over = {

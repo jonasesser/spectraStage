@@ -5,7 +5,8 @@
   "type": "module",
   "exports": {
     "./manifest": "./src/manifest.ts",
-    "./runtime": "./src/runtime.ts"
+    "./runtime": "./src/runtime.ts",
+    "./card": "./src/card.ts"
   },
   "scripts": {
     "typecheck": "tsc -p tsconfig.json"

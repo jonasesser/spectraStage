@@ -29,6 +29,7 @@ import type { Config } from './config.ts';
 import { Store, type TokenRow } from './db.ts';
 import { Hub, HubError, type Client } from './hub.ts';
 import { clientIp, createLimiter } from './security.ts';
+import { zipStream } from './zip.ts';
 
 export interface AppContext {
   app: FastifyInstance;
@@ -66,6 +67,11 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     } catch {
       /* already gone */
     }
+  };
+  const greetingFile = (sessionId: string, id: string, cut = false) =>
+    videoFile(sessionId, `g-${id}${cut ? '-cut' : ''}`);
+  hub.onGreetingGone = (sessionId, id) => {
+    for (const cut of [false, true]) rmSync(greetingFile(sessionId, id, cut), { force: true });
   };
   // video uploads arrive as a raw stream (written straight to disk, not held in memory)
   const AUDIO_TYPES = [
@@ -445,6 +451,195 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       .send(createReadStream(file));
   });
 
+  // ---------------------------------------------------------------------------
+  // Greeting wall: guests (no account – only the secret link) send a greeting with a photo
+  // ---------------------------------------------------------------------------
+  app.get('/api/guest/:code', async (req, reply) => {
+    if (!limiter.take('guestRead', clientIp(req, config))) return tooMany(reply);
+    const { code } = z.object({ code: z.string().max(64) }).parse(req.params);
+    const sid = hub.guestSession(code);
+    if (!sid) return reply.code(404).send({ error: 'not_found', message: 'Link not valid' });
+    return { open: hub.guestOpen(sid) };
+  });
+
+  app.post('/api/guest/:code', { bodyLimit: 10 * 1024 * 1024 }, async (req, reply) => {
+    if (!limiter.take('guest', clientIp(req, config))) return tooMany(reply);
+    const { code } = z.object({ code: z.string().max(64) }).parse(req.params);
+    const sid = hub.guestSession(code);
+    if (!sid) return reply.code(404).send({ error: 'not_found', message: 'Link not valid' });
+    const body = z
+      .object({
+        name: z.string().trim().max(40).default(''),
+        text: z.string().trim().max(240).default(''),
+        photo: z
+          .string()
+          .max(4_800_000)
+          .regex(/^data:image\/(jpeg|webp|png);base64,/)
+          .optional(),
+        /** The people cut out on the phone (the guest saw it in the preview). */
+        cut: z
+          .string()
+          .max(4_800_000)
+          .regex(/^data:image\/(webp|png);base64,/)
+          .optional(),
+        /** The guest wants the whole photo shown. */
+        whole: z.boolean().optional(),
+        aspect: z.number().min(0.1).max(10).optional(),
+        consent: z.literal(true),
+      })
+      .parse(req.body);
+    if (!body.text && !body.photo) throw new HubError(400, 'empty', 'Nothing to send');
+    const id = randomBytes(9).toString('base64url');
+    let file: string | null = null;
+    if (body.photo) {
+      const [head, b64] = body.photo.split(',', 2);
+      const mime = head!.slice(5, head!.indexOf(';'));
+      mkdirSync(videoDir(sid), { recursive: true });
+      file = greetingFile(sid, id);
+      await import('node:fs/promises').then(async (f) => {
+        await f.writeFile(file!, Buffer.from(b64 ?? '', 'base64'));
+        await f.writeFile(`${file}.type`, mime);
+        if (body.cut && !body.whole) {
+          const [ch, cb] = body.cut.split(',', 2);
+          const cf = greetingFile(sid, id, true);
+          await f.writeFile(cf, Buffer.from(cb ?? '', 'base64'));
+          await f.writeFile(`${cf}.type`, ch!.slice(5, ch!.indexOf(';')));
+        }
+      });
+    }
+    const clean = (v: string) => [...v].filter((ch) => ch.charCodeAt(0) >= 32 || ch === '\n').join('');
+    const r = hub.addGreeting(sid, {
+      id,
+      name: clean(body.name).replace(/\n/g, ' '),
+      text: clean(body.text),
+      photo: !!file,
+      ...(file && body.aspect ? { aspect: body.aspect } : {}),
+      ...(file && body.cut && !body.whole ? { cut: true } : {}),
+      ...(file && body.whole ? { whole: true } : {}),
+    });
+    if (r !== 'ok') {
+      if (file) hub.onGreetingGone?.(sid, id);
+      throw new HubError(
+        r === 'closed' ? 403 : 409,
+        r,
+        r === 'closed' ? 'Greetings are closed' : 'Too many greetings',
+      );
+    }
+    return reply.code(201).send({ ok: true });
+  });
+
+  /** Greeting photo for the show (members): the original, or the cut-out (?cut=1). */
+  app.get('/api/greetings/:id/photo', async (req, reply) => {
+    const row = auth(req, ['owner', 'controller', 'device']);
+    const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
+    const cut = (req.query as { cut?: string }).cut === '1';
+    const file = greetingFile(row.session_id, id, cut);
+    if (!hub.greetingExists(row.session_id, id) || !existsSync(file))
+      return reply.code(404).send({ error: 'not_found', message: 'Photo not found' });
+    let type = 'image/jpeg';
+    try {
+      type =
+        (await import('node:fs/promises').then((f) => f.readFile(`${file}.type`, 'utf8'))).trim() || type;
+    } catch {
+      /* default */
+    }
+    return reply
+      .header('Content-Type', type)
+      .header('Content-Length', statSync(file).size)
+      .header('Cache-Control', 'private, max-age=86400')
+      .send(createReadStream(file));
+  });
+
+  /** A projector PC hands in the cut-out version of a greeting photo (people without background). */
+  app.put('/api/greetings/:id/cut', { bodyLimit: 6 * 1024 * 1024 }, async (req, reply) => {
+    const row = auth(req, ['owner', 'controller', 'device']);
+    if (!limiter.take('rest', clientIp(req, config))) return tooMany(reply);
+    const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
+    const mime = String(req.headers['content-type'] ?? '')
+      .split(';')[0]!
+      .trim();
+    if (!['image/png', 'image/webp'].includes(mime))
+      throw new HubError(415, 'unsupported', 'Only png / webp');
+    if (!hub.greetingExists(row.session_id, id)) throw new HubError(404, 'not_found', 'Greeting not found');
+    const file = greetingFile(row.session_id, id, true);
+    if (existsSync(file)) return reply.code(200).send({ ok: true });
+    const tmp = `${file}.${randomBytes(4).toString('hex')}.part`;
+    try {
+      await pipeline(req.body as NodeJS.ReadableStream, createWriteStream(tmp));
+      await import('node:fs/promises').then(async (f) => {
+        await f.writeFile(`${file}.type`, mime);
+        await f.rename(tmp, file);
+      });
+    } catch {
+      rmSync(tmp, { force: true });
+      throw new HubError(413, 'too_large', 'Picture too large');
+    }
+    hub.markGreetingCut(row.session_id, id);
+    return reply.code(201).send({ ok: true });
+  });
+
+  /** Everything for a video after the party: texts (JSON + CSV), photos and cut-outs (ZIP). */
+  app.get('/api/greetings/export', async (req, reply) => {
+    const row = auth(req, ['owner', 'controller']);
+    const list = [...hub.greetingsOf(row.session_id)].sort((a, b) => a.at - b.at);
+    const fs = await import('node:fs/promises');
+    const read = (p: string) => fs.readFile(p).catch(() => null);
+    const ext = async (p: string) => {
+      const t = (await fs.readFile(`${p}.type`, 'utf8').catch(() => 'image/jpeg')).trim();
+      return t === 'image/png' ? 'png' : t === 'image/webp' ? 'webp' : 'jpg';
+    };
+    const slug = (v: string) =>
+      v
+        .normalize('NFKD')
+        .replace(/[^A-Za-z0-9]+/g, '-')
+        .replace(/^-|-$/g, '')
+        .slice(0, 30) || 'gast';
+    const rows = list.map((g, i) => ({
+      nr: i + 1,
+      file: `${String(i + 1).padStart(3, '0')}-${slug(g.name)}`,
+      ...g,
+    }));
+    const csv = [
+      'nr;zeit;name;text;foto',
+      ...rows.map((r) =>
+        [r.nr, new Date(r.at).toISOString(), r.name, r.text, r.photo ? r.file : '']
+          .map((v) => `"${String(v).replace(/"/g, '""').replace(/\n/g, ' ')}"`)
+          .join(';'),
+      ),
+    ].join('\r\n');
+    const entries = [
+      { name: 'gruesse.json', data: async () => Buffer.from(JSON.stringify(rows, null, 1), 'utf8') },
+      { name: 'gruesse.csv', data: async () => Buffer.from(`\ufeff${csv}`, 'utf8') },
+      ...rows.flatMap((r) =>
+        r.photo
+          ? [
+              {
+                name: `fotos/${r.file}.EXT`,
+                data: () => read(greetingFile(row.session_id, r.id)),
+                ext: () => ext(greetingFile(row.session_id, r.id)),
+              },
+              {
+                name: `freigestellt/${r.file}.EXT`,
+                data: () => read(greetingFile(row.session_id, r.id, true)),
+                ext: () => ext(greetingFile(row.session_id, r.id, true)),
+              },
+            ]
+          : [],
+      ),
+    ];
+    // file extensions from the stored types
+    const named = await Promise.all(
+      entries.map(async (e) =>
+        'ext' in e ? { name: e.name.replace('EXT', await e.ext()), data: e.data } : e,
+      ),
+    );
+    return reply
+      .header('Content-Type', 'application/zip')
+      .header('Content-Disposition', 'attachment; filename="gruesse.zip"')
+      .header('Cache-Control', 'no-store')
+      .send(zipStream(named));
+  });
+
   app.get('/api/sessions/audit', async (req) => {
     const row = auth(req, ['owner', 'controller']);
     return { entries: hub.audit(row.session_id) };
@@ -591,6 +786,8 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     }
   }, 20_000);
   const scheduler = setInterval(() => hub.scheduleTick(), 15_000);
+  // greetings waiting for a play-in to end get their turn soon after
+  const greeter = setInterval(() => hub.pumpAllGreetings(), 2_000);
   const sweeper = setInterval(() => {
     hub.sweep();
     limiter.sweep();
@@ -630,6 +827,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     clearInterval(heartbeat);
     clearInterval(sweeper);
     clearInterval(scheduler);
+    clearInterval(greeter);
     for (const c of hub.allClients()) c.ws.close(1001, 'server shutdown');
     await app.close();
     store.close();

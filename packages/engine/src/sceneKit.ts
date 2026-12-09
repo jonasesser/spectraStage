@@ -19,6 +19,8 @@ export interface DrawState {
   world?: SceneContext['world'];
   /** The show's private branding (texts, logo), when the renderer has one. */
   brand?: SceneContext['brand'];
+  /** The guests' greetings (greeting wall), when the renderer has them. */
+  greetings?: SceneContext['greetings'];
   /** Free per-instance cache for precomputed (seeded) data. Reset on resize. */
   cache: Record<string, unknown>;
 }
@@ -176,6 +178,7 @@ class KitScene implements SceneInstance {
       kind: ctx.kind,
       world: ctx.world,
       brand: ctx.brand,
+      greetings: ctx.greetings,
       cache: {},
     };
     if (opts.fragment) this.shader = new ShaderLayer(opts.fragment);

@@ -510,6 +510,25 @@ export const FacadeSchema = z.object({
 });
 export type Facade = z.infer<typeof FacadeSchema>;
 
+export const GreetingSchema = z.object({
+  id: z.string().max(40),
+  name: z.string().max(40),
+  text: z.string().max(240),
+  at: z.number(),
+  /** A photo came with it (the guest confirmed everybody on it agrees). */
+  photo: z.boolean(),
+  /** Photo aspect (w / h). */
+  aspect: z.number().min(0.1).max(10).optional(),
+  /** The people are cut out of the photo (stored next to it). */
+  cut: z.boolean().optional(),
+  /** The guest chose to show the whole photo (never cut out). */
+  whole: z.boolean().optional(),
+  /** When it is shown (show time, ms) – set when it gets its turn in the queue. */
+  slot: z.number().optional(),
+  hidden: z.boolean().optional(),
+});
+export type Greeting = z.infer<typeof GreetingSchema>;
+
 export const SessionStateSchema = z.object({
   id,
   name,
@@ -615,6 +634,27 @@ export const SessionStateSchema = z.object({
     })
     .nullable()
     .optional(),
+  /**
+   * Greeting wall: guests send a greeting (text, optional photo) through a link / QR code without
+   * signing in. `code` is the secret part of that link (only members of the show see it).
+   */
+  guestWall: z
+    .object({
+      code: z.string().max(64),
+      open: z.boolean(),
+      /** How long each greeting is shown (s). */
+      sec: z.number().min(5).max(60),
+      /** Where new greetings appear right away: the main wall or all walls. */
+      where: z.enum(['main', 'walls']),
+      /** Show the QR code on the wall (greeting wall scene). */
+      qr: z.boolean(),
+      /** Own short link for the QR code (it must lead to the guest link). */
+      qrUrl: z.string().max(200).optional(),
+    })
+    .nullable()
+    .optional(),
+  /** Greetings of the guests (photos live on the server; kept until deleted – for a video later). */
+  greetings: z.array(GreetingSchema).max(600).optional(),
   devices: z.array(DeviceSchema),
   controllers: z.array(ControllerSchema),
   lastChange: z.object({ actor: z.string(), at: z.number(), summary: z.string() }).nullable(),
@@ -663,6 +703,23 @@ export const CommandSchema = z.discriminatedUnion('t', [
     until: z.number().optional(),
   }),
   z.object({ t: z.literal('brand.clear') }),
+  /** Greeting wall settings (the first call creates the guest link). */
+  z.object({
+    t: z.literal('guest.setup'),
+    open: z.boolean().optional(),
+    sec: z.number().min(5).max(60).optional(),
+    where: z.enum(['main', 'walls']).optional(),
+    qr: z.boolean().optional(),
+    /** '' = the plain guest link. */
+    qrUrl: z.string().max(200).optional(),
+  }),
+  /** A new guest link (the old one stops working). */
+  z.object({ t: z.literal('guest.newLink') }),
+  z.object({ t: z.literal('greeting.hide'), id: z.string().max(40), hidden: z.boolean() }),
+  /** Show a greeting again (it queues up once more). */
+  z.object({ t: z.literal('greeting.replay'), id: z.string().max(40) }),
+  z.object({ t: z.literal('greeting.delete'), id: z.string().max(40) }),
+  z.object({ t: z.literal('greeting.deleteAll') }),
   z.object({ t: z.literal('brand.removeLogo') }),
   /** Replace a built-in sound (null = back to the default). */
   z.object({
@@ -917,6 +974,7 @@ export const OWNER_ONLY: ReadonlySet<CommandType> = new Set<CommandType>([
   'controller.remove',
   'theme.unlock',
   'theme.lock',
+  'greeting.deleteAll',
 ]);
 
 // ---------------------------------------------------------------------------

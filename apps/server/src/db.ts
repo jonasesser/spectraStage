@@ -64,6 +64,12 @@ const MIGRATIONS: string[] = [
      data BLOB NOT NULL
    );
    CREATE INDEX ghosts_session ON ghosts(session_id, created_at);`,
+  // 3: guest links of the greeting wall (hash of the secret in the link -> show)
+  `CREATE TABLE guest_links (
+     hash TEXT PRIMARY KEY,
+     session_id TEXT NOT NULL REFERENCES sessions(id) ON DELETE CASCADE
+   );
+   CREATE INDEX guest_links_session ON guest_links(session_id);`,
 ];
 
 export class Store {
@@ -127,6 +133,21 @@ export class Store {
     const row = this.db.prepare('SELECT state_json FROM sessions WHERE id = ?').get(id) as
       { state_json: string } | undefined;
     return row ? (JSON.parse(row.state_json) as SessionState) : null;
+  }
+
+  /** The show's one guest link (null: none). */
+  setGuestLink(sessionId: string, hash: string | null): void {
+    this.tx(() => {
+      this.db.prepare('DELETE FROM guest_links WHERE session_id = ?').run(sessionId);
+      if (hash)
+        this.db.prepare('INSERT INTO guest_links (hash, session_id) VALUES (?, ?)').run(hash, sessionId);
+    });
+  }
+
+  findGuestLink(hash: string): string | null {
+    const r = this.db.prepare('SELECT session_id FROM guest_links WHERE hash = ?').get(hash) as
+      { session_id: string } | undefined;
+    return r?.session_id ?? null;
   }
 
   deleteSession(id: string): void {

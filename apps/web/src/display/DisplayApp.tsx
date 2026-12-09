@@ -6,6 +6,8 @@ import { formatCode, normalizeCode, soundChoicesOf, type SessionState } from '@s
 import { Connection, type ConnStatus } from '../lib/connection.ts';
 import { ZombieReceiver } from './zombie.ts';
 import { YouTubeLayer } from './YouTubeLayer.tsx';
+import { greetingPhotosFor } from '../lib/greetingPhotos.ts';
+import { qrMatrix, qrTarget } from '../lib/guestLink.ts';
 import { ghostImagesFor } from '../lib/ghostImages.ts';
 import { brandLogoFor, showVideosFor, soundFetcher } from '../lib/videos.ts';
 import type { ApiError } from '../lib/api.ts';
@@ -461,7 +463,15 @@ function Projection({
     r.setGhostImages(ghostImagesFor(c).get);
     r.setVideos(showVideosFor(c).url);
     r.setBrandLogo(brandLogoFor(c).get);
+    // greeting photos: the people are cut out here on the projector PC
+    r.setGreetingPhotos(greetingPhotosFor(c, true).get);
+    r.setGuestQr(() => {
+      const gw = stateRef.current?.guestWall;
+      return gw ? qrMatrix(qrTarget(gw)) : null;
+    });
     return () => {
+      r.setGreetingPhotos(null);
+      r.setGuestQr(null);
       r.setGhostImages(null);
       r.setVideos(null);
       r.setBrandLogo(null);

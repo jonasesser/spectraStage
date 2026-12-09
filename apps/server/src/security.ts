@@ -78,6 +78,9 @@ export function createLimiter(testMode: boolean): RateLimiter {
     join: { capacity: 20 * f, refillPerSec: 20 / 600 },
     recover: { capacity: 20 * f, refillPerSec: 20 / 600 },
     rest: { capacity: 120 * f, refillPerSec: 4 },
+    // guests of a party often share one IP (venue wifi): generous, but no flooding
+    guest: { capacity: 40 * f, refillPerSec: 40 / 300 },
+    guestRead: { capacity: 300 * f, refillPerSec: 5 },
     wsConnect: { capacity: 60 * f, refillPerSec: 1 },
     wsMessage: { capacity: 120 * f, refillPerSec: 60 },
     globalFailedPair: { capacity: 500 * f, refillPerSec: 1 },

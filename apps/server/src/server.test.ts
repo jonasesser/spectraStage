@@ -529,3 +529,57 @@ describe('private themes & branding', () => {
     owner.close();
   });
 });
+
+describe('greeting wall', () => {
+  it('takes greetings through the guest link (no account) and queues them on the main wall', async () => {
+    await ctx.close();
+    await start({ themeUnlockCode: 'code-1234' });
+    const { owner, ownerToken } = await createShow();
+    expect((await owner.cmd({ t: 'theme.unlock', code: 'code-1234' })).type).toBe('ack');
+    expect((await owner.cmd({ t: 'guest.setup', open: true })).type).toBe('ack');
+    await owner.wait((m) => m.type === 'snapshot' && !!m.state.guestWall);
+    const code = owner.state!.guestWall!.code;
+    expect((await api('GET', `/api/guest/${code}`)).data).toEqual({ open: true });
+    expect((await api('GET', `/api/guest/${'x'.repeat(24)}`)).status).toBe(404);
+    // consent is required
+    expect((await api('POST', `/api/guest/${code}`, { text: 'Hallo' })).status).toBe(400);
+    const png =
+      'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+    const r = await api('POST', `/api/guest/${code}`, {
+      name: 'Anna',
+      text: 'Frohe Weihnachten!',
+      photo: png.replace('image/png', 'image/jpeg'),
+      cut: png,
+      aspect: 1,
+      consent: true,
+    });
+    expect(r.status).toBe(201);
+    await owner.wait((m) => m.type === 'snapshot' && (m.state.greetings?.[0]?.slot ?? 0) > 0);
+    const g = owner.state!.greetings![0]!;
+    expect(g).toMatchObject({ name: 'Anna', text: 'Frohe Weihnachten!', photo: true, cut: true });
+    const main = owner.state!.surfaces[0]!;
+    expect(main.insert?.scene.sceneId).toBe('greetingPop');
+    expect(main.insert!.endAt).toBeGreaterThanOrEqual(g.slot! + 12000);
+    // the photo only for members of the show
+    const ph = await fetch(`http://${base}/api/greetings/${g.id}/photo?cut=1`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(ph.status).toBe(200);
+    expect((await fetch(`http://${base}/api/greetings/${g.id}/photo`)).status).toBe(401);
+    // export for the video
+    const zip = await fetch(`http://${base}/api/greetings/export`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(zip.headers.get('content-type')).toBe('application/zip');
+    const buf = Buffer.from(await zip.arrayBuffer());
+    expect(buf.readUInt32LE(0)).toBe(0x04034b50);
+    expect(buf.includes(Buffer.from('fotos/001-Anna.jpg'))).toBe(true);
+    expect(buf.includes(Buffer.from('freigestellt/001-Anna.png'))).toBe(true);
+    // closed: no more greetings; a new link replaces the old one
+    await owner.cmd({ t: 'guest.setup', open: false });
+    expect((await api('POST', `/api/guest/${code}`, { text: 'x', consent: true })).status).toBe(403);
+    await owner.cmd({ t: 'guest.newLink' });
+    expect((await api('GET', `/api/guest/${code}`)).status).toBe(404);
+    owner.close();
+  });
+});

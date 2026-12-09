@@ -263,6 +263,28 @@ export const winterManifest: ThemeManifest = {
       ['#05040a', '#f6dca0'],
       TEXTS,
     ),
+    world(
+      'greetingWall',
+      ['Guest greetings', 'Gäste-Grüße'],
+      [
+        'The greetings of your guests (QR code / link in Settings) in turn, new ones first.',
+        'Die Grüße eurer Gäste (QR-Code / Link in den Einstellungen) im Wechsel, neue zuerst.',
+      ],
+      '💬',
+      ['#05040a', '#ffe9be'],
+      [
+        {
+          key: 'lang',
+          label: L('Invitation in', 'Einladung auf'),
+          type: 'select',
+          options: [
+            { value: 'de', label: L('German', 'Deutsch') },
+            { value: 'en', label: L('English', 'Englisch') },
+          ],
+          default: 'de',
+        },
+      ],
+    ),
     across(
       'cometAcross',
       ['Comet across the room', 'Goldkomet quer durch den Raum'],
@@ -432,6 +454,7 @@ export const winterManifest: ThemeManifest = {
         item('harborNight', 160),
         item('bokehLights', 120, ['shootingStar', 'glitter']),
         item('globalNetwork', 150),
+        item('greetingWall', 96, []),
         item('greeting', 68, []),
       ],
     },

@@ -13,6 +13,8 @@ import {
   isValidCode,
   pruneCues,
   surfacesForSides,
+  showCatalog,
+  worldLayout,
   type Command,
   type ControllerSecrets,
   type Presence,
@@ -26,6 +28,7 @@ import {
 } from '@spectrastage/shared';
 import type { Store, TokenRow } from './db.ts';
 import type { Config } from './config.ts';
+import { randomBytes } from 'node:crypto';
 import { codeMatches, hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
 
 export interface Client {
@@ -152,6 +155,144 @@ export class Hub {
     next.brand = null;
     this.commit(ls, next, 'system', 'branding expired');
     if (b.logoId) this.onVideoGone?.(ls.state.id, `l-${b.logoId}`);
+  }
+
+  // -------------------------------------------------------------------------
+  // Greeting wall
+  // -------------------------------------------------------------------------
+
+  /** Called when a greeting photo is no longer needed (the files can go). */
+  onGreetingGone: ((sessionId: string, id: string) => void) | null = null;
+
+  /** Link, files and queue after a change of the greeting wall or the greetings. */
+  private afterGreetings(ls: LiveSession, before: SessionState): void {
+    const code = ls.state.guestWall?.code ?? null;
+    if (code !== (before.guestWall?.code ?? null))
+      this.store.setGuestLink(ls.state.id, code ? hashSecret(code) : null);
+    const keep = new Set((ls.state.greetings ?? []).map((g) => g.id));
+    for (const g of before.greetings ?? [])
+      if (!keep.has(g.id) && g.photo) this.onGreetingGone?.(ls.state.id, g.id);
+    this.pumpGreetings(ls);
+  }
+
+  /** The show behind a guest link (only while the link is the show's current one). */
+  guestSession(code: string): string | null {
+    if (typeof code !== 'string' || code.length < 16 || code.length > 64) return null;
+    const id = this.store.findGuestLink(hashSecret(code));
+    if (!id) return null;
+    const ls = this.live.get(id) ?? this.load(id);
+    return ls?.state.guestWall?.code === code ? id : null;
+  }
+
+  guestOpen(sessionId: string): boolean {
+    return !!(this.live.get(sessionId) ?? this.load(sessionId))?.state.guestWall?.open;
+  }
+
+  /** A guest's greeting (the photo file is stored by the caller): queued to be shown right away. */
+  addGreeting(
+    sessionId: string,
+    g: {
+      id: string;
+      name: string;
+      text: string;
+      photo: boolean;
+      aspect?: number;
+      cut?: boolean;
+      whole?: boolean;
+    },
+  ): 'ok' | 'closed' | 'full' {
+    const ls = this.live.get(sessionId) ?? this.load(sessionId);
+    if (!ls?.state.guestWall?.open) return 'closed';
+    if ((ls.state.greetings ?? []).length >= 600) return 'full';
+    const next = structuredClone(ls.state);
+    next.greetings = [
+      ...(next.greetings ?? []),
+      {
+        id: g.id,
+        name: g.name,
+        text: g.text,
+        at: this.now(),
+        photo: g.photo,
+        ...(g.aspect ? { aspect: g.aspect } : {}),
+        ...(g.cut ? { cut: true } : {}),
+        ...(g.whole ? { whole: true } : {}),
+      },
+    ];
+    this.commit(ls, next, 'system', 'greeting');
+    this.pumpGreetings(ls);
+    return 'ok';
+  }
+
+  /** A projector PC cut the people out of a greeting photo (stored by the caller). */
+  markGreetingCut(sessionId: string, id: string): boolean {
+    const ls = this.live.get(sessionId) ?? this.load(sessionId);
+    const g = ls?.state.greetings?.find((x) => x.id === id);
+    if (!ls || !g?.photo) return false;
+    if (g.cut) return true;
+    const next = structuredClone(ls.state);
+    next.greetings!.find((x) => x.id === id)!.cut = true;
+    this.commit(ls, next, 'system', 'greeting cut out');
+    return true;
+  }
+
+  greetingExists(sessionId: string, id: string): boolean {
+    return !!(this.live.get(sessionId) ?? this.load(sessionId))?.state.greetings?.some((g) => g.id === id);
+  }
+
+  greetingsOf(sessionId: string) {
+    return (this.live.get(sessionId) ?? this.load(sessionId))?.state.greetings ?? [];
+  }
+
+  /**
+   * New greetings get their turn: one after another (each `sec` seconds) in a greeting scene laid
+   * over the running scene on the main wall (or all walls). The running greeting scene is only
+   * made longer, so nothing restarts. While another play-in runs, they wait for it.
+   */
+  pumpGreetings(ls: LiveSession): void {
+    const st = ls.state;
+    const gw = st.guestWall;
+    const pending = (st.greetings ?? []).filter((g) => g.slot === undefined && !g.hidden);
+    if (!gw || !pending.length || st.blackoutAll) return;
+    // the greeting scene is part of the (private) winter theme – only when the show may use it
+    if (!showCatalog(this.catalog, st.unlocked).get('winter')) return;
+    const main = worldLayout(st.surfaces).find((w) => w.role === 'main');
+    const targets =
+      gw.where === 'walls'
+        ? st.surfaces.filter((x) => x.kind === 'wall')
+        : st.surfaces.filter((x) => x.id === main?.id);
+    if (!targets.length) return;
+    const now = this.now();
+    const cur = targets[0]!.insert;
+    const ours =
+      !!cur && cur.keep === true && cur.scene.themeId === 'winter' && cur.scene.sceneId === 'greetingPop';
+    if (cur && !ours && now < cur.endAt) return; // another play-in: wait for it
+    const L = gw.sec * 1000;
+    const running = ours && now < cur!.endAt;
+    let at = Math.max(running ? cur!.endAt : 0, now + 800);
+    const next = structuredClone(st);
+    const first = at;
+    for (const p of pending) {
+      next.greetings!.find((x) => x.id === p.id)!.slot = at;
+      at += L;
+    }
+    const seed = newSeed();
+    for (const t of next.surfaces.filter((x) => targets.some((y) => y.id === x.id))) {
+      if (running && t.insert?.scene.sceneId === 'greetingPop') t.insert.endAt = at;
+      else
+        t.insert = {
+          id: `gw${seed.toString(36)}`.slice(0, 40),
+          scene: { themeId: 'winter', sceneId: 'greetingPop', params: {} },
+          seed,
+          startedAt: first,
+          endAt: at,
+          keep: true,
+        };
+    }
+    this.commit(ls, next, 'system', `greetings queued (${pending.length})`);
+  }
+
+  pumpAllGreetings(): void {
+    for (const ls of this.live.values()) this.pumpGreetings(ls);
   }
 
   /** A new logo for the show's private branding (the file is stored by the caller). */
@@ -484,10 +625,13 @@ export class Hub {
         newSeed,
         leadMs: cueLeadMs(rtts),
         unlockThemes,
+        newSecret: () => randomBytes(18).toString('base64url'),
       });
       if (r.changed) {
         const next = r.state;
+        const before = ls.state;
         this.commit(ls, next, controller.name, r.summary);
+        this.afterGreetings(ls, before);
         if (prevLogo && next.brand?.logoId !== prevLogo) this.onVideoGone?.(ls.state.id, `l-${prevLogo}`);
         if (cmd.t === 'video.delete') this.onVideoGone?.(ls.state.id, cmd.id);
         if (cmd.t === 'sound.delete') this.onVideoGone?.(ls.state.id, `s-${cmd.id}`);
@@ -683,6 +827,7 @@ export class Hub {
     const now = this.now();
     for (const ls of this.live.values()) {
       this.expireBrand(ls);
+      this.pumpGreetings(ls);
       const sch = ls.state.schedule;
       if (!sch?.enabled || sch.entries.length === 0) continue;
       const today = localClock(now, sch.timezone);

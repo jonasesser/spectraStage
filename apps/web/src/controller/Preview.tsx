@@ -4,6 +4,8 @@ import { loadThemeRuntime } from '@spectrastage/catalog/runtime';
 import { StageRenderer } from '@spectrastage/engine';
 import { ghostImagesFor } from '../lib/ghostImages.ts';
 import { brandLogoFor } from '../lib/videos.ts';
+import { greetingPhotosFor } from '../lib/greetingPhotos.ts';
+import { qrMatrix, qrTarget } from '../lib/guestLink.ts';
 import { downloadBlob, stamp } from '../lib/guestPhotos.ts';
 import { useStore } from './store.ts';
 import {
@@ -59,6 +61,11 @@ export function StagePreview({
     r.current = renderer;
     renderer.setGhostImages(ghostImagesFor(store.conn).get);
     renderer.setBrandLogo(brandLogoFor(store.conn).get);
+    renderer.setGreetingPhotos(greetingPhotosFor(store.conn, false).get);
+    renderer.setGuestQr(() => {
+      const gw = store.get().state?.guestWall;
+      return gw ? qrMatrix(qrTarget(gw)) : null;
+    });
     renderer.start();
     return () => renderer.dispose();
     // eslint-disable-next-line react-hooks/exhaustive-deps

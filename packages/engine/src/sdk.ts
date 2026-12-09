@@ -59,6 +59,30 @@ export interface SceneContext {
   videos?: SceneVideos;
   /** The show's private branding (texts, logo) – read it every frame, it can change. */
   brand?: SceneBrand;
+  /** The guests' greetings (greeting wall) – read it every frame, it can change. */
+  greetings?: SceneGreetings;
+}
+
+export interface SceneGreeting {
+  id: string;
+  name: string;
+  text: string;
+  at: number;
+  photo: boolean;
+  aspect?: number;
+  /** When it is (or was) shown – show time ms; undefined while waiting. */
+  slot?: number;
+}
+
+export interface SceneGreetings {
+  /** Visible greetings, oldest first. */
+  list(): readonly SceneGreeting[];
+  /** How long each one is shown (ms). */
+  slotMs(): number;
+  /** The photo once loaded – the people cut out when possible (null: none / loading). */
+  photo(id: string): { img: CanvasImageSource; aspect: number; cut: boolean } | null;
+  /** The QR code to the guest page (null: off / closed). */
+  qr(): { size: number; dark(x: number, y: number): boolean } | null;
 }
 
 /** Private branding of the show (never part of a theme). Empty strings when not set. */

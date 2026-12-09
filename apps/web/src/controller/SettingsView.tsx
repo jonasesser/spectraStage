@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
 import { hasPrivateThemes, shownThemes } from '../lib/themes.ts';
+import { guestUrl, qrSvg, qrTarget } from '../lib/guestLink.ts';
 import { formatCode } from '@spectrastage/shared';
 import { useLang, useT, type Tr } from '../lib/i18n.tsx';
 import { api } from '../lib/api.ts';
@@ -65,6 +66,7 @@ export function SettingsView() {
 
       {hasPrivateThemes && <PrivateTheme L={L} />}
       {(state.unlocked?.length ?? 0) > 0 || state.brand ? <Branding L={L} /> : null}
+      {state.unlocked?.includes('winter') || state.guestWall ? <GuestWall L={L} /> : null}
 
       <section className="panel stack">
         <h2>{L('Sound', 'Ton')}</h2>
@@ -752,6 +754,247 @@ function Branding({ L }: { L: Tr }) {
         >
           {L('Delete branding now', 'Branding jetzt löschen')}
         </button>
+      )}
+    </section>
+  );
+}
+
+/**
+ * Greeting wall: guests send greetings (text + photo) through a link / QR code without an
+ * account; they appear on the wall right away and are kept for a video after the party.
+ */
+function GuestWall({ L }: { L: Tr }) {
+  const store = useStore();
+  const { state, role } = useShow();
+  const gw = state.guestWall;
+  const list = [...(state.greetings ?? [])].sort((a, b) => b.at - a.at);
+  const [qr, setQr] = useState<string | null>(null);
+  const [short, setShort] = useState(gw?.qrUrl ?? '');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => setShort(gw?.qrUrl ?? ''), [gw?.qrUrl]);
+  useEffect(() => {
+    if (!gw) return setQr(null);
+    void qrSvg(qrTarget(gw)).then(setQr);
+  }, [gw]);
+  if (!gw)
+    return (
+      <section className="panel stack">
+        <h2>{L('Guest greetings', 'Gäste-Grüße')}</h2>
+        <p className="muted small" style={{ margin: 0 }}>
+          {L(
+            'Guests send a greeting with a photo from their phone (link / QR code, no account). It appears on the wall right away.',
+            'Gäste schicken vom Handy einen Gruß mit Foto (Link / QR-Code, ohne Anmeldung). Er erscheint sofort an der Wand.',
+          )}
+        </p>
+        <button className="btn primary" onClick={() => store.send({ t: 'guest.setup', open: true })}>
+          {L('Set up guest greetings', 'Gäste-Grüße einrichten')}
+        </button>
+      </section>
+    );
+  const url = guestUrl(gw.code);
+  const exportZip = async () => {
+    setBusy(true);
+    try {
+      const r = await fetch('/api/greetings/export', {
+        headers: { authorization: `Bearer ${store.conn.authToken}` },
+      });
+      if (!r.ok) throw new Error(String(r.status));
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await r.blob());
+      a.download = 'gruesse.zip';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 60_000);
+    } catch {
+      store.toast(L('Download failed', 'Download fehlgeschlagen'), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="panel stack">
+      <h2>{L('Guest greetings', 'Gäste-Grüße')}</h2>
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={gw.open}
+          onChange={(e) => store.send({ t: 'guest.setup', open: e.target.checked })}
+        />
+        {L('Open – guests can send greetings', 'Offen – Gäste können Grüße senden')}
+      </label>
+      <div>
+        <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
+          {L(
+            'Guest link (put this into your short link / QR code)',
+            'Gäste-Link (diese Adresse beim Kurzlink / QR-Code hinterlegen)',
+          )}
+        </div>
+        <div className="row">
+          <input
+            readOnly
+            value={url}
+            style={{ flex: 1, fontSize: '0.8rem' }}
+            onFocus={(e) => e.target.select()}
+          />
+          <button
+            className="btn small"
+            onClick={() =>
+              void navigator.clipboard.writeText(url).then(
+                () => store.toast(L('Copied', 'Kopiert')),
+                () => undefined,
+              )
+            }
+          >
+            {L('Copy', 'Kopieren')}
+          </button>
+          <a className="btn small ghost" href={url} target="_blank" rel="noreferrer">
+            {L('Try it', 'Testen')}
+          </a>
+        </div>
+      </div>
+      <label>
+        {L(
+          'Own short link (optional – used for the QR code on the wall)',
+          'Eigener Kurzlink (optional – für den QR-Code an der Wand)',
+        )}
+        <input
+          value={short}
+          placeholder="https://short.cc/…"
+          maxLength={200}
+          onChange={(e) => setShort(e.target.value)}
+          onBlur={() =>
+            short.trim() !== (gw.qrUrl ?? '') && store.send({ t: 'guest.setup', qrUrl: short.trim() })
+          }
+        />
+      </label>
+      {qr && (
+        <div className="row" style={{ alignItems: 'center' }}>
+          <img src={qr} alt="QR" style={{ width: 120, height: 120, background: '#fff', borderRadius: 6 }} />
+          <span className="muted small">
+            {L('QR code to', 'QR-Code auf')} {qrTarget(gw)}
+          </span>
+        </div>
+      )}
+      <label className="check">
+        <input
+          type="checkbox"
+          checked={gw.qr}
+          onChange={(e) => store.send({ t: 'guest.setup', qr: e.target.checked })}
+        />
+        {L(
+          'Show the QR code on the wall (scene “Guest greetings”)',
+          'QR-Code an der Wand zeigen (Szene „Gäste-Grüße“)',
+        )}
+      </label>
+      <Slider
+        label={L('Each greeting shows for', 'Jeder Gruß wird gezeigt für')}
+        value={gw.sec}
+        min={5}
+        max={30}
+        step={1}
+        format={(v) => `${v} s`}
+        onChange={(v) => store.send({ t: 'guest.setup', sec: v })}
+      />
+      <div className="row" role="group">
+        {(
+          [
+            ['main', L('Appear on the main wall', 'Erscheinen an der Hauptwand')],
+            ['walls', L('… on all walls', '… an allen Wänden')],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            className={`chip${gw.where === k ? ' on' : ''}`}
+            onClick={() => store.send({ t: 'guest.setup', where: k })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'New greetings play right away over the running scene, one after another. They are kept (also after the party) until you delete them.',
+          'Neue Grüße laufen sofort über der laufenden Szene, einer nach dem anderen. Sie bleiben gespeichert (auch nach der Feier), bis du sie löschst.',
+        )}
+      </p>
+      <div className="row">
+        <button className="btn" disabled={busy || !list.length} onClick={() => void exportZip()}>
+          ⬇{' '}
+          {busy
+            ? L('Packing …', 'Packe …')
+            : L(
+                `Download all (${list.length}) for a video`,
+                `Alle (${list.length}) für ein Video herunterladen`,
+              )}
+        </button>
+        <button
+          className="btn ghost"
+          onClick={() =>
+            window.confirm(
+              L(
+                'New link? The old link and QR code stop working.',
+                'Neuer Link? Der alte Link und QR-Code funktionieren dann nicht mehr.',
+              ),
+            ) && store.send({ t: 'guest.newLink' })
+          }
+        >
+          {L('New link', 'Neuer Link')}
+        </button>
+      </div>
+      {list.length > 0 && (
+        <div className="stack" style={{ gap: 6 }}>
+          {list.slice(0, 60).map((g) => (
+            <div key={g.id} className="row" style={{ alignItems: 'center', opacity: g.hidden ? 0.5 : 1 }}>
+              <span
+                className="small"
+                style={{
+                  flex: 1,
+                  minWidth: 0,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {g.photo ? '📷 ' : ''}
+                <strong>{g.name || L('Guest', 'Gast')}</strong> {g.text}
+              </span>
+              <button
+                className="btn small ghost"
+                title={L('Show again', 'Nochmal zeigen')}
+                onClick={() => store.send({ t: 'greeting.replay', id: g.id })}
+              >
+                ↻
+              </button>
+              <button
+                className="btn small ghost"
+                title={g.hidden ? L('Show', 'Zeigen') : L('Hide', 'Ausblenden')}
+                onClick={() => store.send({ t: 'greeting.hide', id: g.id, hidden: !g.hidden })}
+              >
+                {g.hidden ? '👁' : '🙈'}
+              </button>
+              <button
+                className="btn small ghost"
+                title={L('Delete', 'Löschen')}
+                onClick={() =>
+                  window.confirm(L('Delete this greeting?', 'Diesen Gruß löschen?')) &&
+                  store.send({ t: 'greeting.delete', id: g.id })
+                }
+              >
+                🗑
+              </button>
+            </div>
+          ))}
+          {role === 'owner' && (
+            <button
+              className="btn danger"
+              onClick={() =>
+                window.confirm(L('Delete ALL greetings and photos?', 'ALLE Grüße und Fotos löschen?')) &&
+                store.send({ t: 'greeting.deleteAll' })
+              }
+            >
+              {L('Delete all greetings', 'Alle Grüße löschen')}
+            </button>
+          )}
+        </div>
       )}
     </section>
   );

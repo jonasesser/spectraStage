@@ -5,6 +5,7 @@ import { globalNetwork } from './scenes/network.ts';
 import { harborNight } from './scenes/harbor.ts';
 import { greeting } from './scenes/greeting.ts';
 import { cometAcross, giftAcross, lightWave, logoReveal, snowballs } from './scenes/across.ts';
+import { greetingPop, greetingWall } from './scenes/guests.ts';
 import { actors, effects } from './effects.ts';
 
 const scenes: SceneModule[] = [
@@ -21,6 +22,9 @@ const scenes: SceneModule[] = [
   snowballs,
   lightWave,
   logoReveal,
+  greetingWall,
+  // (played in by the server for new guest greetings – not listed in the manifest)
+  greetingPop,
 ];
 
 export const winterRuntime: ThemeRuntime = {

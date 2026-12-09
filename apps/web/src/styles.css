@@ -1190,3 +1190,29 @@ body,
   border-color: var(--lantern);
   box-shadow: 0 0 0 2px rgba(255, 179, 71, 0.35);
 }
+
+/* Guest page of the greeting wall (phone) */
+.guest {
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 1.2rem 1rem 3rem;
+}
+.guest-title {
+  font-size: 1.5rem;
+  margin: 0.4rem 0 1rem;
+}
+.guest textarea {
+  width: 100%;
+  font: inherit;
+  resize: vertical;
+}
+.guest-preview {
+  width: 100%;
+  display: block;
+  border-radius: 10px;
+  border: 1px solid rgba(233, 195, 122, 0.35);
+  background: #02040b;
+}
+.guest-done {
+  font-size: 1.15rem;
+}
