@@ -1036,13 +1036,16 @@ function ShowPackage({ L }: { L: Tr }) {
           name?: string;
           logos?: number;
           videos?: number;
+          playlists?: number;
+          playing?: string | null;
           skipped?: string[];
           message?: string;
         };
         if (xhr.status >= 300)
           return setMsg(`${L('Import failed', 'Import fehlgeschlagen')}: ${d.message ?? xhr.status}`);
         setMsg(
-          `✅ ${d.name ?? ''}: ${d.logos ?? 0} ${L('logos', 'Logos')}, ${d.videos ?? 0} ${L('videos', 'Videos')}` +
+          `✅ ${d.name ?? ''}: ${d.logos ?? 0} ${L('logos', 'Logos')}, ${d.videos ?? 0} ${L('videos', 'Videos')}, ${d.playlists ?? 0} ${L('running orders', 'Abläufe')}` +
+            (d.playing ? ` · ▶ ${L('now playing', 'läuft jetzt')}: ${d.playing}` : '') +
             (d.skipped?.length ? ` · ${L('skipped', 'übersprungen')}: ${d.skipped.join(', ')}` : ''),
         );
       } catch {

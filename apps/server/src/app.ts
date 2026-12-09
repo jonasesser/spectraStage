@@ -565,6 +565,8 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         logos,
         videos,
         playlists: pl.playlists,
+        // the package's first running order starts at once: logos and videos are in it
+        ...(pl.playlists[0] ? { play: pl.playlists[0].id } : {}),
       });
       return reply.code(201).send({
         ok: true,
@@ -572,6 +574,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         logos: logos.length,
         videos: videos.length,
         playlists: pl.playlists.length,
+        playing: pl.playlists[0]?.name ?? null,
         skipped,
       });
     } catch (err) {

@@ -378,6 +378,8 @@ export class Hub {
       frame?: string;
       videos: { id: string; pkg: string; name: string; sec: number; key?: 'none' | 'green' | 'black' }[];
       playlists?: Playlist[];
+      /** Start this running order on all sides right away (the show then plays the package). */
+      play?: string;
     },
   ): boolean {
     const ls = this.live.get(sessionId) ?? this.load(sessionId);
@@ -438,6 +440,17 @@ export class Hub {
       if (i >= 0) next.playlists[i] = pl;
       else if (next.playlists.length < 100) next.playlists.push(pl);
     }
+    const start = pkg.play ? next.playlists.find((p) => p.id === pkg.play && p.items.length > 0) : undefined;
+    if (start)
+      for (const s of next.surfaces)
+        s.playback = {
+          mode: 'playlist',
+          playlistId: start.id,
+          anchorIndex: 0,
+          anchorTime: now + 200,
+          pausedAt: null,
+          seed: newSeed(),
+        };
     this.commit(ls, next, 'system', 'show package');
     for (const f of gone) this.onVideoGone?.(sessionId, f);
     return true;
