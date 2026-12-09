@@ -102,7 +102,8 @@ export const FX_WISHES = [
   'Schöne Feiertage',
   'Guten Rutsch',
   'Danke für dieses Jahr',
-  'Prost!',
+  'Auf ein starkes 2027!',
+  'Merry Christmas',
 ] as const;
 export const FX_WISH_MAX = 40;
 /** Ready-made greetings for the greeting wall: a tap fills the text, the guest may change it. */
@@ -172,7 +173,8 @@ export function drawGuestFx(
       const y = h * (1.05 - p * 1.1);
       g.globalAlpha = Math.sin(p * Math.PI) * 0.85 * out;
       const hs = u * (0.04 + 0.04 * hash(i + 3));
-      const base = i % 3 ? RED : c.main;
+      // mostly gold, a few red ones – festive, not Valentine's
+      const base = i % 3 ? c.main : RED;
       const hg = g.createRadialGradient(x - hs * 0.3, y - hs * 0.45, hs * 0.05, x, y - hs * 0.1, hs);
       hg.addColorStop(0, '#ffffff');
       hg.addColorStop(0.25, base);
@@ -201,9 +203,9 @@ export function drawGuestFx(
       h * 0.45,
       bs * 1.1,
     );
-    bgr.addColorStop(0, '#ffd6da');
-    bgr.addColorStop(0.3, '#e2404f');
-    bgr.addColorStop(1, '#7c0f1c');
+    bgr.addColorStop(0, '#ee7a84');
+    bgr.addColorStop(0.35, '#c42a3c');
+    bgr.addColorStop(1, '#5e0a16');
     g.fillStyle = bgr;
     heartPath(g, w / 2, h * 0.47, bs);
     g.fill();
@@ -231,40 +233,49 @@ export function drawGuestFx(
       g.fill();
     } else {
       const it = t - 1.4;
-      const R = u * 0.2 * easeOut(it / 0.25);
+      const R = u * 0.17 * easeOut(it / 0.25);
       const a = out;
-      g.fillStyle = `rgba(244,247,255,${0.92 * a})`;
+      const cx = w / 2;
+      const cy = h * 0.4;
+      // a soft splat of snow with rounded lobes (no hard spikes), a cool glow behind it
+      glow(g, cx, cy, R * 2.2, '#cfe0ff', 0.25 * a);
+      const N = 14;
+      const pts: [number, number][] = [];
+      for (let i = 0; i < N; i++) {
+        const ang = (i / N) * Math.PI * 2;
+        const rr = R * (0.78 + 0.3 * hash(i + 17));
+        pts.push([cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr]);
+      }
+      const sg = g.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.1, cx, cy, R * 1.1);
+      sg.addColorStop(0, `rgba(255,255,255,${0.95 * a})`);
+      sg.addColorStop(1, `rgba(214,226,248,${0.85 * a})`);
+      g.fillStyle = sg;
       g.beginPath();
-      for (let i = 0; i < 22; i++) {
-        const ang = (i / 22) * Math.PI * 2;
-        const rr = R * (0.6 + 0.4 * hash(i + 17));
-        g.lineTo(w / 2 + Math.cos(ang) * rr, h * 0.42 + Math.sin(ang) * rr);
+      for (let i = 0; i < N; i++) {
+        const [x0, y0] = pts[i]!;
+        const [x1, y1] = pts[(i + 1) % N]!;
+        const mx = (x0 + x1) / 2;
+        const my = (y0 + y1) / 2;
+        if (i === 0) g.moveTo(mx, my);
+        const [x2, y2] = pts[(i + 1) % N]!;
+        const [x3, y3] = pts[(i + 2) % N]!;
+        g.quadraticCurveTo(x2, y2, (x2 + x3) / 2, (y2 + y3) / 2);
       }
       g.closePath();
       g.fill();
-      // crumbs sliding down
-      for (let i = 0; i < 16; i++) {
+      // a few crumbs fly off and fade
+      for (let i = 0; i < 10; i++) {
         const ang = hash(i + 40) * Math.PI * 2;
-        const d = R * (1.1 + hash(i + 60) * 0.9) * easeOut(it / 0.4);
-        g.fillStyle = `rgba(244,247,255,${a})`;
+        const d = R * (1.15 + hash(i + 60) * 0.6) * easeOut(it / 0.5);
+        const ca = a * clamp01(1 - it / 2.5);
+        if (ca <= 0) continue;
+        g.fillStyle = `rgba(244,247,255,${ca})`;
         g.beginPath();
-        g.arc(
-          w / 2 + Math.cos(ang) * d,
-          h * 0.42 + Math.sin(ang) * d + it * it * u * 0.03 * hash(i),
-          u * 0.01,
-          0,
-          Math.PI * 2,
-        );
+        g.arc(cx + Math.cos(ang) * d, cy + Math.sin(ang) * d + it * it * u * 0.02, u * 0.007, 0, Math.PI * 2);
         g.fill();
       }
-      const label = name || wish;
-      if (label) {
-        g.font = `700 ${u * 0.055}px ${SANS}`;
-        g.textAlign = 'center';
-        g.textBaseline = 'middle';
-        g.fillStyle = rgba('#1d3b6e', a * easeOut((it - 0.2) / 0.4));
-        g.fillText(label, w / 2, h * 0.42, u * 0.34);
-      }
+      sparks(g, cx, cy, u * 0.4, (it - 0.05) / 1.2, [c.hi, '#ffffff', c.main], 3, 24);
+      signature(g, w, h * 0.78, u * 0.85, name, wish, easeOut((it - 0.3) / 0.6) * out, c);
     }
   } else if (kind === 'stamp') {
     // a rubber stamp thumps onto the wall: the wish with the name

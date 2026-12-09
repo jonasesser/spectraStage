@@ -783,7 +783,7 @@ export const baubles: SceneModule = canvasScene('baubles', (g, s, f) => {
       const y = top + sag * 4 * u * (1 - u);
       const key = (ring ? mod(c, ring) : c) * 8 + i;
       const tw = 0.55 + 0.45 * Math.sin(t * 2.2 + hash01(key + v.seed) * TAU);
-      blit(g, 'dot', m.lights[key % m.lights.length]!, v.X(x), v.Y(y), v.ppm * 0.05, tw);
+      blit(g, 'dot', m.lights[mod(key, m.lights.length)]!, v.X(x), v.Y(y), v.ppm * 0.05, tw);
     }
   }
   // the baubles: pendulums, longer strings swing slower

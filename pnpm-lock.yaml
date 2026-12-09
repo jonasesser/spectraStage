@@ -84,6 +84,12 @@ importers:
       '@fontsource-variable/bricolage-grotesque':
         specifier: ^5.1.1
         version: 5.3.0
+      '@fontsource/cormorant-garamond':
+        specifier: ^5.3.1
+        version: 5.3.1
+      '@fontsource/montserrat':
+        specifier: ^5.3.1
+        version: 5.3.1
       '@mediapipe/tasks-vision':
         specifier: 0.10.21
         version: 0.10.21
@@ -974,6 +980,12 @@ packages:
 
   '@fontsource-variable/bricolage-grotesque@5.3.0':
     resolution: {integrity: sha512-TLi9Q4hJjS2UvoTMRSS2nHu6c4R56lAw60NR9QYtVRCHn0XtsFpiEhNffZ8Glsoxu6wEEwLKBP8lb94J52PNBA==}
+
+  '@fontsource/cormorant-garamond@5.3.1':
+    resolution: {integrity: sha512-p4s1hwOL1LRi3yttsa53gytDm1PwcBI7ImJ5K/IRtLOxajZCCaQKLsNPE6VBs4e2YL3WkB6vEMon5ocHqPeO6w==}
+
+  '@fontsource/montserrat@5.3.1':
+    resolution: {integrity: sha512-VdIu3cnNYsyqT7MNt6IV9vLdSjFnoI+ZoZwSoY6Rs28fWKsd9kZ76JcwE2i9ONC98Tkadvrhjy838WMnGa+NwQ==}
 
   '@humanfs/core@0.19.2':
     resolution: {integrity: sha512-UhXNm+CFMWcbChXywFwkmhqjs3PRCmcSa/hfBgLIb7oQ5HNb1wS0icWsGtSAUNgefHeI+eBrA8I1fxmbHsGdvA==}
@@ -2957,6 +2969,10 @@ snapshots:
       - utf-8-validate
 
   '@fontsource-variable/bricolage-grotesque@5.3.0': {}
+
+  '@fontsource/cormorant-garamond@5.3.1': {}
+
+  '@fontsource/montserrat@5.3.1': {}
 
   '@humanfs/core@0.19.2':
     dependencies:

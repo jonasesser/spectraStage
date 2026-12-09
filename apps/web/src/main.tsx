@@ -1,7 +1,32 @@
 import { StrictMode, Suspense, lazy } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@fontsource-variable/bricolage-grotesque';
+// the Christmas theme's type (served from here, so every projector PC draws the same letters)
+import '@fontsource/cormorant-garamond/400.css';
+import '@fontsource/cormorant-garamond/400-italic.css';
+import '@fontsource/cormorant-garamond/500-italic.css';
+import '@fontsource/cormorant-garamond/600-italic.css';
+import '@fontsource/cormorant-garamond/700.css';
+import '@fontsource/montserrat/500.css';
+import '@fontsource/montserrat/600.css';
+import '@fontsource/montserrat/700.css';
+import '@fontsource/montserrat/800.css';
 import './styles.css';
+
+// canvas text does not load a web font by itself: ask for them right away
+if (document.fonts?.load)
+  for (const f of [
+    '400 20px "Cormorant Garamond"',
+    'italic 400 20px "Cormorant Garamond"',
+    'italic 500 20px "Cormorant Garamond"',
+    'italic 600 20px "Cormorant Garamond"',
+    '700 20px "Cormorant Garamond"',
+    '500 20px Montserrat',
+    '600 20px Montserrat',
+    '700 20px Montserrat',
+    '800 20px Montserrat',
+  ])
+    void document.fonts.load(f, 'AäÖüß„“–').catch(() => undefined);
 import { LangProvider } from './lib/i18n.tsx';
 
 const DisplayApp = lazy(() => import('./display/DisplayApp.tsx'));
