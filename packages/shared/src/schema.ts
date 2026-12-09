@@ -879,6 +879,8 @@ export const CommandSchema = z.discriminatedUnion('t', [
     /** Over the running scene (it goes on) – only for scenes made for it; else the default. */
     keep: z.boolean().optional(),
   }),
+  /** End what was played in by hand right now (a video, a scene across the room) – the show goes on. */
+  z.object({ t: z.literal('surface.stopInsert'), surfaceIds }),
   z.object({
     t: z.literal('surface.setScene'),
     surfaceIds,

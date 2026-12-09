@@ -687,3 +687,120 @@ describe('greeting queue under load', () => {
     owner.close();
   });
 });
+
+describe('greetings make way for videos', () => {
+  async function greetingShow(overlayAtSec: number) {
+    const { owner } = await createShow();
+    const wall = owner.state!.surfaces.find((s) => s.kind === 'wall')!;
+    const playlist = {
+      id: 'pl-video',
+      name: 'Mit Video',
+      kind: 'wall' as const,
+      loop: true,
+      items: [
+        {
+          id: 'it1',
+          scene: { themeId: 'winter', sceneId: 'snowfall', params: {} },
+          durationSec: 300,
+          transition: { type: 'cut' as const, durationMs: 0 },
+          ambient: null,
+          overlays: [
+            {
+              atSec: overlayAtSec,
+              sec: 6,
+              scene: { themeId: 'winter', sceneId: 'lightWave', params: {} },
+            },
+          ],
+        },
+      ],
+    };
+    expect((await owner.cmd({ t: 'playlist.save', playlist })).type).toBe('ack');
+    expect(
+      (await owner.cmd({ t: 'surface.playPlaylist', surfaceIds: [wall.id], playlistId: 'pl-video' })).type,
+    ).toBe('ack');
+    expect((await owner.cmd({ t: 'guest.setup', open: true, sec: 5 })).type).toBe('ack');
+    await owner.wait((m) => m.type === 'snapshot' && !!m.state.guestWall);
+    const pb = owner.state!.surfaces.find((s) => s.id === wall.id)!.playback;
+    const anchor = pb.mode === 'playlist' ? pb.anchorTime : 0;
+    return { owner, wallId: wall.id, code: owner.state!.guestWall!.code, anchor };
+  }
+
+  it('the playlist video at its time: greetings stop before it, the rest wait (none dropped)', async () => {
+    // the timed scene comes 12 s after the start: room for one greeting of 5 s before it
+    const { owner, code, anchor } = await greetingShow(12);
+    for (let i = 0; i < 4; i++)
+      expect(
+        (await api('POST', `/api/guest/${code}`, { name: `G${i}`, text: `Hallo ${i}`, consent: true }))
+          .status,
+      ).toBe(201);
+    await owner.wait(
+      (m) =>
+        m.type === 'snapshot' &&
+        (m.state.greetings ?? []).length === 4 &&
+        (m.state.greetings ?? []).some((g) => g.slot !== undefined),
+    );
+    const last = owner.messages.filter((m) => m.type === 'snapshot').at(-1) as Extract<
+      ServerMessage,
+      { type: 'snapshot' }
+    >;
+    const gs = last.state.greetings!;
+    const start = anchor + 12_000;
+    const end = start + 6_000;
+    // nothing of the greetings lies on the video
+    for (const g of gs.filter((x) => x.slot !== undefined))
+      expect(g.slot! + g.dur! <= start - 3000 || g.slot! >= end).toBe(true);
+    // the others are still in the queue
+    expect(gs.filter((g) => g.slot === undefined).length).toBeGreaterThan(0);
+    const pop = last.state.surfaces.find((s) => s.insert?.scene.sceneId === 'greetingPop')?.insert;
+    if (pop) expect(pop.endAt).toBeLessThanOrEqual(start - 3000);
+    owner.close();
+  });
+
+  it('a video played in by hand: the greetings not shown to the end come again after it', async () => {
+    const { owner, code, wallId } = await greetingShow(250);
+    for (let i = 0; i < 3; i++)
+      expect(
+        (await api('POST', `/api/guest/${code}`, { name: `G${i}`, text: `Hallo ${i}`, consent: true }))
+          .status,
+      ).toBe(201);
+    await owner.wait(
+      (m) =>
+        m.type === 'snapshot' && (m.state.greetings ?? []).filter((g) => g.slot !== undefined).length === 3,
+    );
+    const rev = owner.state!.revision;
+    expect(
+      (
+        await owner.cmd({
+          t: 'surface.insert',
+          surfaceIds: [wallId],
+          themeId: 'winter',
+          sceneId: 'cometAcross',
+          keep: true,
+        })
+      ).type,
+    ).toBe('ack');
+    const after = (await owner.wait(
+      (m) =>
+        m.type === 'snapshot' &&
+        m.state.revision > rev &&
+        m.state.surfaces.some((s) => s.insert?.scene.sceneId === 'cometAcross'),
+    )) as Extract<ServerMessage, { type: 'snapshot' }>;
+    const gs = after.state.greetings!;
+    expect(gs).toHaveLength(3);
+    // all three were still ahead or on the wall: back in the queue
+    expect(gs.every((g) => g.slot === undefined)).toBe(true);
+    expect(after.state.surfaces.some((s) => s.insert?.scene.sceneId === 'greetingPop')).toBe(false);
+    // stopped by hand: the show goes on, the greetings come
+    const rev2 = owner.state!.revision;
+    expect((await owner.cmd({ t: 'surface.stopInsert', surfaceIds: [wallId] })).type).toBe('ack');
+    await owner.wait(
+      (m) =>
+        m.type === 'snapshot' &&
+        m.state.revision > rev2 &&
+        (m.state.greetings ?? []).every((g) => g.slot !== undefined) &&
+        m.state.surfaces.some((s) => s.insert?.scene.sceneId === 'greetingPop'),
+      8000,
+    );
+    owner.close();
+  });
+});

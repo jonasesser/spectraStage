@@ -12,6 +12,7 @@ import { useT, type Tr } from '../lib/i18n.tsx';
 import { uuid } from '../lib/storage.ts';
 import { useShow, useStore } from './store.ts';
 import { kindLabel } from './ui.tsx';
+import { overlayCommand, overlayInfo } from './playIn.ts';
 
 export function PlaylistsView() {
   const L = useT();
@@ -64,6 +65,7 @@ export function PlaylistsView() {
                     {p.loop ? ` · ${L('loop', 'Schleife')}` : ''}
                     {playingOn.length > 0 ? ` · ▶ ${playingOn.map((s) => s.name).join(', ')}` : ''}
                   </div>
+                  <OverlayCount playlist={p} state={state} L={L} />
                 </div>
                 <button className="btn small" onClick={() => setEditing(structuredClone(p))}>
                   {L('Edit', 'Bearbeiten')}
@@ -195,6 +197,7 @@ function PlaylistEditor({
           </label>
         </div>
       </section>
+      <OverlayTimeline playlist={p} state={state} L={L} />
       {p.items.map((it, i) => {
         const theme = catalog.get(it.scene.themeId);
         const effects = theme?.effects ?? [];
@@ -207,6 +210,15 @@ function PlaylistEditor({
                 {theme
                   ? L.text(theme.scenes.find((s) => s.id === it.scene.sceneId)?.name ?? { en: '?', de: '?' })
                   : '?'}
+                {(it.overlays?.length ?? 0) > 0 && (
+                  <span className="ov-badges">
+                    {(it.overlays ?? []).map((o, k) => (
+                      <span key={k} className="ov-badge" title={overlayInfo(state, o, L.text).name}>
+                        {overlayInfo(state, o, L.text).icon} {fmtTime(o.atSec)}
+                      </span>
+                    ))}
+                  </span>
+                )}
               </h3>
               <div className="row">
                 <button
@@ -608,6 +620,7 @@ function TimedOverlays({
               </option>
             ))}
           </select>
+          <PlayNow state={state} overlay={o} L={L} />
           <button
             className="btn icon small danger"
             aria-label={L('Remove', 'Entfernen')}
@@ -631,5 +644,85 @@ function TimedOverlays({
         </button>
       </div>
     </div>
+  );
+}
+
+/** Plays a video / scene of the playlist right now (to try it out or bring it in by hand). */
+function PlayNow({ state, overlay, L }: { state: SessionState; overlay: Overlay; L: Tr }) {
+  const store = useStore();
+  const cmd = overlayCommand(state, overlay);
+  return (
+    <button
+      className="btn icon small"
+      disabled={!cmd}
+      aria-label={L('Play now', 'Jetzt abspielen')}
+      title={L('Play now', 'Jetzt abspielen')}
+      onClick={() => {
+        if (cmd) void store.send(cmd).then((ok) => ok && store.toast(L('Playing now', 'Läuft jetzt')));
+      }}
+    >
+      ▶
+    </button>
+  );
+}
+
+/** "🎥 9 videos · ☄️ 15 across the room" for the list of playlists. */
+function OverlayCount({ playlist, state, L }: { playlist: Playlist; state: SessionState; L: Tr }) {
+  const all = playlist.items.flatMap((it) => it.overlays ?? []);
+  if (!all.length) return null;
+  const videos = all.filter((o) => overlayInfo(state, o, L.text).video);
+  const names = [...new Set(videos.map((o) => overlayInfo(state, o, L.text).name))];
+  return (
+    <div className="small" style={{ marginTop: '0.2rem', color: 'var(--lantern-hi)' }}>
+      {videos.length > 0 && `🎥 ${videos.length} ${L('videos', 'Videos')} (${names.join(', ')})`}
+      {videos.length > 0 && all.length > videos.length && ' · '}
+      {all.length > videos.length &&
+        `☄️ ${all.length - videos.length} ${L('across the room', 'durch den Raum')}`}
+    </div>
+  );
+}
+
+/**
+ * Everything the playlist lays over its scenes, in order with its time in the show – each can be
+ * played right now. (Changed in the scenes below.)
+ */
+function OverlayTimeline({ playlist, state, L }: { playlist: Playlist; state: SessionState; L: Tr }) {
+  const rows: { at: number; item: number; o: Overlay }[] = [];
+  let start = 0;
+  playlist.items.forEach((it, i) => {
+    for (const o of it.overlays ?? []) rows.push({ at: start + o.atSec, item: i, o });
+    start += it.durationSec;
+  });
+  if (!rows.length) return null;
+  return (
+    <section className="panel stack">
+      <div className="section-title">
+        <h2>🎥 {L('Videos and scenes over it', 'Videos und Szenen darüber')}</h2>
+        <span className="muted small">
+          {L('time in the show · ▶ plays it now', 'Zeit in der Show · ▶ spielt es sofort')}
+        </span>
+      </div>
+      <div className="ov-list">
+        {rows.map(({ at, item, o }, k) => {
+          const info = overlayInfo(state, o, L.text);
+          const it = playlist.items[item]!;
+          const sc = catalog.get(it.scene.themeId)?.scenes.find((x) => x.id === it.scene.sceneId);
+          return (
+            <div key={k} className={`ov-row${info.video ? ' video' : ''}`}>
+              <span className="ov-time">{fmtTime(at)}</span>
+              <span className="ov-what">
+                {info.icon} {info.missing ? L('(no longer there)', '(nicht mehr vorhanden)') : info.name}
+                <span className="muted small">
+                  {' '}
+                  · {item + 1}. {sc?.icon} {sc ? L.text(sc.name) : '?'} +{fmtTime(o.atSec)} ·{' '}
+                  {Math.round(o.sec)} s
+                </span>
+              </span>
+              <PlayNow state={state} overlay={o} L={L} />
+            </div>
+          );
+        })}
+      </div>
+    </section>
   );
 }

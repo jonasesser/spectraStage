@@ -3,7 +3,7 @@ import { catalog } from '@spectrastage/catalog/manifests';
 import { loadThemeRuntime } from '@spectrastage/catalog/runtime';
 import { StageRenderer } from '@spectrastage/engine';
 import { ghostImagesFor } from '../lib/ghostImages.ts';
-import { brandLogoFor } from '../lib/videos.ts';
+import { brandLogoFor, showVideosFor } from '../lib/videos.ts';
 import { greetingPhotosFor } from '../lib/greetingPhotos.ts';
 import { downloadBlob, stamp } from '../lib/guestPhotos.ts';
 import { useStore } from './store.ts';
@@ -60,6 +60,8 @@ export function StagePreview({
     r.current = renderer;
     renderer.setGhostImages(ghostImagesFor(store.conn).get);
     renderer.setBrandLogo(brandLogoFor(store.conn).get);
+    // the show's videos too (loaded the first time one plays)
+    renderer.setVideos(showVideosFor(store.conn).url);
     renderer.setGreetingPhotos(greetingPhotosFor(store.conn, false).get);
     renderer.start();
     return () => renderer.dispose();

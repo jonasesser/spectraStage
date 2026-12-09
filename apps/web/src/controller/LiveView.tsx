@@ -17,6 +17,7 @@ import { useShow, useStore } from './store.ts';
 import { StageMap } from './StageMap.tsx';
 import { StagePreview } from './Preview.tsx';
 import { BoostPanel, SchedulePanel } from './AutoPanels.tsx';
+import { ClipsPanel } from './ClipsPanel.tsx';
 import { storage } from '../lib/storage.ts';
 import { SelectionCtx, Slider, SurfacePicker, useSelection } from './ui.tsx';
 
@@ -73,6 +74,7 @@ export function LiveView() {
         now={now}
         L={L}
       />
+      <ClipsPanel state={state} L={L} />
       {usesHalloween(state) && <ZombieCam state={state} presence={presence} L={L} />}
       <section className="panel">
         <div className="section-title">

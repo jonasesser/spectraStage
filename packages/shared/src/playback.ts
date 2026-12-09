@@ -232,3 +232,38 @@ export function ambientSchedule(active: ActiveScene): ScheduledEffect[] {
   }
   return out;
 }
+
+export interface TimeWindow {
+  start: number;
+  end: number;
+}
+
+/**
+ * When the playlist lays its timed videos / scenes over the running one on this surface, from
+ * `from` up to `until` (absolute show times, sorted) – e.g. so guest greetings wait for them.
+ */
+export function timedOverlayWindows(
+  surface: { playback?: Playback },
+  playlists: readonly Playlist[],
+  from: number,
+  until: number,
+): TimeWindow[] {
+  const pb = surface.playback;
+  if (pb?.mode !== 'playlist' || pb.pausedAt !== null) return [];
+  const playlist = playlists.find((p) => p.id === pb.playlistId);
+  if (!playlist) return [];
+  const out: TimeWindow[] = [];
+  let t = from;
+  for (let guard = 0; guard < 200 && t < until; guard++) {
+    const pos = playlistPosition(playlist, pb, t);
+    if (!pos) break;
+    for (const o of pos.item.overlays ?? []) {
+      const start = pos.itemStart + o.atSec * 1000;
+      const end = Math.min(start + o.sec * 1000, pos.itemEnd);
+      if (end > from && start < until) out.push({ start, end });
+    }
+    if (!Number.isFinite(pos.itemEnd) || pos.itemEnd <= t) break;
+    t = pos.itemEnd;
+  }
+  return out.sort((a, b) => a.start - b.start);
+}

@@ -935,6 +935,8 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       const endAt = startedAt + ((cmd.sec ?? scene.oneShotSec ?? 60) * 1000) / speed;
       // over the running scene (it goes on) – or the running scene fades away
       const keep = !!scene.overlay && (cmd.keep ?? scene.overlay === 'keep');
+      // the guest greetings on the wall make way: the ones not shown to the end come again after it
+      requeueGreetings(state, keep ? surfaces(cmd.surfaceIds) : state.surfaces, ctx.now);
       for (const s of surfaces(cmd.surfaceIds))
         s.insert = {
           id: `${seed.toString(36)}${state.surfaces.indexOf(s)}`,
@@ -963,6 +965,24 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
               endAt,
             };
       return res(`${scene.name.en} played in → ${names(state.surfaces, cmd.surfaceIds)}`);
+    }
+    case 'surface.stopInsert': {
+      // stopping the guest greetings does not drop them: they come again later
+      const hadPop = requeueGreetings(state, surfaces(cmd.surfaceIds), ctx.now);
+      const on = surfaces(cmd.surfaceIds).filter((s) => s.insert && ctx.now < s.insert.endAt);
+      if (!on.length) return res(hadPop ? 'greetings paused' : 'nothing played in');
+      const end = ctx.now + 200;
+      for (const s of on) s.insert!.endAt = Math.min(s.insert!.endAt, end);
+      // the other sides were only dark for it: back too
+      for (const s of state.surfaces)
+        if (s.insert?.id.startsWith('dark-') && ctx.now < s.insert.endAt)
+          s.insert.endAt = Math.min(s.insert.endAt, end);
+      return res(
+        `play-in stopped → ${names(
+          state.surfaces,
+          on.map((s) => s.id),
+        )}`,
+      );
     }
     case 'surface.setScene': {
       const theme = requireTheme(ctx.catalog, cmd.themeId);
@@ -997,6 +1017,7 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       return res(`${scene.name.en} settings (everywhere)`);
     }
     case 'surface.resetProgram': {
+      requeueGreetings(state, surfaces(cmd.surfaceIds), ctx.now);
       for (const s of surfaces(cmd.surfaceIds)) {
         // join whatever playlist the other sides run (lockstep) – else the theme's default
         const running = state.surfaces.find((x) => x !== s && x.playback.mode === 'playlist');
@@ -1554,4 +1575,25 @@ export function releaseGhosts(
     });
   });
   state.ghostFlights = flights.slice(-16);
+}
+
+/**
+ * A scene played in by hand takes the place of the guest greetings running on these surfaces: the
+ * greetings not yet shown to the end lose their time and are queued again (the server shows them
+ * after it) – none is swallowed.
+ */
+function requeueGreetings(state: SessionState, on: readonly Surface[], now: number): boolean {
+  const pop = (s: Surface) =>
+    !!s.insert &&
+    s.insert.scene.themeId === 'winter' &&
+    s.insert.scene.sceneId === 'greetingPop' &&
+    now < s.insert.endAt;
+  if (!on.some(pop)) return false;
+  for (const g of state.greetings ?? [])
+    if (g.slot !== undefined && g.slot + (g.dur ?? 0) > now) {
+      delete g.slot;
+      delete g.dur;
+    }
+  for (const s of state.surfaces) if (pop(s)) delete s.insert;
+  return true;
 }

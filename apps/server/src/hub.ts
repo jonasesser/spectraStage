@@ -27,6 +27,7 @@ import {
   type SessionState,
   type Telemetry,
   type ThemeCatalog,
+  timedOverlayWindows,
 } from '@spectrastage/shared';
 import type { Store, TokenRow } from './db.ts';
 import type { Greeting } from '@spectrastage/shared';
@@ -39,6 +40,10 @@ function logoIds(b: SessionState['brand']): string[] {
 
 /** How long a guest effect (heart, firework …) plays (ms) – same as FX_SEC of the winter theme. */
 const FX_MS = 8000;
+/** Greetings leave the wall this long before a video / scene of the playlist (its fade-in) … */
+const GREET_BEFORE_MS = 3000;
+/** … and come back this long after it. */
+const GREET_AFTER_MS = 1500;
 import type { Config } from './config.ts';
 import { randomBytes } from 'node:crypto';
 import { hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
@@ -321,13 +326,14 @@ export class Hub {
   /**
    * New greetings get their turn: one after another (each `sec` seconds) in a greeting scene laid
    * over the running scene on the main wall (or all walls). The running greeting scene is only
-   * made longer, so nothing restarts. While another play-in runs, they wait for it.
+   * made longer, so nothing restarts. While another play-in runs, they wait for it – and they make
+   * way for the videos and scenes the playlist lays over the scene at its times: the greetings stop
+   * shortly before and go on right after, none is skipped.
    */
   pumpGreetings(ls: LiveSession): void {
     const st = ls.state;
     const gw = st.guestWall;
-    const pending = (st.greetings ?? []).filter((g) => g.slot === undefined && !g.hidden);
-    if (!gw || !pending.length || st.blackoutAll) return;
+    if (!gw || st.blackoutAll) return;
     // the greeting scene is part of the winter theme
     if (!this.catalog.get('winter')) return;
     const main = worldLayout(st.surfaces).find((w) => w.role === 'main');
@@ -341,32 +347,67 @@ export class Hub {
     const ours =
       !!cur && cur.keep === true && cur.scene.themeId === 'winter' && cur.scene.sceneId === 'greetingPop';
     if (cur && !ours && now < cur.endAt) return; // another play-in: wait for it
-    const L = gw.sec * 1000;
     const running = ours && now < cur!.endAt;
-    let at = Math.max(running ? cur!.endAt : 0, now + 800);
+    // the playlist's own videos / scenes over the scene: the greetings make way for them
+    const windows = targets
+      .flatMap((t) => timedOverlayWindows(t, st.playlists, now, now + 30 * 60_000))
+      .sort((a, b) => a.start - b.start);
+    const blocked = (a: number, b: number) =>
+      windows.find((w) => a < w.end + GREET_AFTER_MS && b > w.start - GREET_BEFORE_MS);
+    const pending = (st.greetings ?? []).filter((g) => g.slot === undefined && !g.hidden);
+    // greetings already given a time that would run into a video: they wait for it (again from the start)
+    const late = running
+      ? (st.greetings ?? []).filter(
+          (g) =>
+            g.slot !== undefined && g.slot + (g.dur ?? 0) > now && blocked(g.slot, g.slot + (g.dur ?? 0)),
+        )
+      : [];
+    if (!pending.length && !late.length) return;
     const next = structuredClone(st);
-    const first = at;
-    for (const p of pending) {
-      const q = next.greetings!.find((x) => x.id === p.id)!;
-      const d = p.fx ? FX_MS : L;
-      q.slot = at;
-      q.dur = d;
-      at += d;
+    let at = running ? cur!.endAt : now + 800;
+    if (late.length) {
+      const cut = Math.min(...late.map((g) => g.slot!));
+      for (const g of next.greetings!)
+        if (g.slot !== undefined && g.slot >= cut) {
+          delete g.slot;
+          delete g.dur;
+        }
+      at = Math.max(now, cut);
     }
+    const L = gw.sec * 1000;
+    const first = Math.max(at, now + 800);
+    at = first;
+    let n = 0;
+    for (const g of next.greetings!) {
+      if (g.slot !== undefined || g.hidden) continue;
+      const d = g.fx ? FX_MS : L;
+      if (blocked(at, at + d)) break; // the rest after the video
+      g.slot = at;
+      g.dur = d;
+      at += d;
+      n++;
+    }
+    const end = n ? at : late.length ? Math.max(now, Math.min(...late.map((g) => g.slot!))) : at;
     const seed = newSeed();
     for (const t of next.surfaces.filter((x) => targets.some((y) => y.id === x.id))) {
-      if (running && t.insert?.scene.sceneId === 'greetingPop') t.insert.endAt = at;
-      else
+      if (running && t.insert?.scene.sceneId === 'greetingPop') t.insert.endAt = Math.max(now, end);
+      else if (n)
         t.insert = {
           id: `gw${seed.toString(36)}`.slice(0, 40),
           scene: { themeId: 'winter', sceneId: 'greetingPop', params: {} },
           seed,
           startedAt: first,
-          endAt: at,
+          endAt: end,
           keep: true,
         };
     }
-    this.commit(ls, next, 'system', `greetings queued (${pending.length})`);
+    if (!n && !late.length) return;
+    this.commit(
+      ls,
+      next,
+      'system',
+      late.length ? `greetings wait for a video (${late.length})` : `greetings queued (${n})`,
+    );
   }
 
   pumpAllGreetings(): void {
