@@ -307,6 +307,37 @@ export const winterManifest: ThemeManifest = {
       ['#05040a', '#ffe9be'],
       [],
     ),
+    {
+      id: 'discoBall',
+      name: L('Mirror ball', 'Diskokugel'),
+      description: L(
+        'For later in the evening: a turning mirror ball on the main wall throws its light spots over every wall, the floor and the ceiling. Pick the colour.',
+        'Für später am Abend: Eine Diskokugel an der Hauptwand dreht sich und wirft ihre Lichtpunkte über alle Wände, Boden und Decke. Farbe frei wählbar.',
+      ),
+      kinds: ['wall', 'floor', 'other'],
+      icon: '🪩',
+      colors: ['#030308', '#c7a3ff'],
+      params: [
+        {
+          key: 'color',
+          label: L('Colour', 'Farbe'),
+          type: 'select',
+          options: [
+            { value: 'rainbow', label: L('All colours', 'Bunt') },
+            { value: 'white', label: L('White', 'Weiß') },
+            { value: 'gold', label: L('Gold', 'Gold') },
+            { value: 'red', label: L('Red', 'Rot') },
+            { value: 'blue', label: L('Blue', 'Blau') },
+            { value: 'green', label: L('Green', 'Grün') },
+            { value: 'pink', label: L('Pink', 'Pink') },
+            { value: 'purple', label: L('Purple', 'Lila') },
+          ],
+          default: 'rainbow',
+        },
+        SPEED,
+      ],
+      world: true,
+    },
     across(
       'cometAcross',
       ['Comet across the room', 'Goldkomet quer durch den Raum'],
