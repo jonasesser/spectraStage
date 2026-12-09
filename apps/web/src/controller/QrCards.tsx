@@ -7,12 +7,15 @@ import type { Tr } from '../lib/i18n.tsx';
 import { storage } from '../lib/storage.ts';
 import {
   cardHtml,
+  layoutSize,
   logoColors,
   moduleMm,
   printSheet,
   qrStandaloneSvg,
   SHEET_CSS,
+  SHEET_LAYOUTS,
   sheetHtml,
+  type SheetLayoutId,
   styleFor,
   type QrStyleId,
 } from '../lib/qrCards.ts';
@@ -22,6 +25,7 @@ const K_STYLE = 'ss.qr.style';
 const K_LOGO = 'ss.qr.logo';
 const K_HEAD = 'ss.qr.head';
 const K_STEPS = 'ss.qr.steps';
+const K_LAYOUT = 'ss.qr.layout';
 const STAR = '★';
 
 const STYLE_IDS: QrStyleId[] = ['logo', 'verlauf', 'blau', 'gold', 'hell', 'klassisch'];
@@ -53,6 +57,11 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
   const [style, setStyle] = useState<QrStyleId>((storage.get(K_STYLE) as QrStyleId) || 'logo');
   const [head, setHead] = useState(storage.get(K_HEAD) ?? 'Send your wishes');
   const [steps, setSteps] = useState(storage.get(K_STEPS) ?? 'Scan · Write · See it on the wall');
+  const [layout, setLayout] = useState<SheetLayoutId>(
+    SHEET_LAYOUTS.some((l) => l.id === storage.get(K_LAYOUT))
+      ? (storage.get(K_LAYOUT) as SheetLayoutId)
+      : '6',
+  );
   const [logo, setLogo] = useState<string | null>(null);
   const [colors, setColors] = useState<string[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -203,6 +212,34 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
               </div>
             )}
           </div>
+          <div>
+            <div className="muted small" style={{ marginBottom: 4 }}>
+              {L('Cards per A4 sheet', 'Karten pro A4-Bogen')}
+            </div>
+            <div className="row" role="group" style={{ flexWrap: 'wrap' }}>
+              {SHEET_LAYOUTS.map((l) => {
+                const z = layoutSize(l.id);
+                const cm = (z.qr / 10).toLocaleString(L('en', 'de'), { maximumFractionDigits: 1 });
+                return (
+                  <button
+                    key={l.id}
+                    className={`chip${layout === l.id ? ' on' : ''}`}
+                    title={L(
+                      `${l.cols} × ${l.rows}, card ${Math.round(z.w)} × ${Math.round(z.h)} mm`,
+                      `${l.cols} × ${l.rows}, Karte ${Math.round(z.w)} × ${Math.round(z.h)} mm`,
+                    )}
+                    onClick={() => {
+                      setLayout(l.id);
+                      storage.set(K_LAYOUT, l.id);
+                    }}
+                  >
+                    {l.id === '1' ? L('1 poster', '1 Plakat') : l.id}{' '}
+                    <span className="muted">· QR {cm} cm</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <label>
             {L('Heading', 'Überschrift')}
             <input
@@ -226,8 +263,14 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
             />
           </label>
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <button className="btn primary" onClick={() => void printSheet(sheetHtml(url, st, logo, texts))}>
-              🖨 {L('Print A4 sheet (20 cards)', 'A4-Bogen drucken (20 Karten)')}
+            <button
+              className="btn primary"
+              onClick={() => void printSheet(sheetHtml(url, st, logo, texts, layout))}
+            >
+              🖨{' '}
+              {layout === '1'
+                ? L('Print A4 poster', 'A4-Plakat drucken')
+                : L(`Print A4 sheet (${layout} cards)`, `A4-Bogen drucken (${layout} Karten)`)}
             </button>
             <button className="btn ghost" onClick={downloadSvg}>
               ⬇ {L('QR code as SVG', 'QR-Code als SVG')}

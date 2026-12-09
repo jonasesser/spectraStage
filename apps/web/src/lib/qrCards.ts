@@ -212,13 +212,28 @@ export async function logoColors(dataUrl: string): Promise<string[]> {
 
 const PAGE_W = 210,
   PAGE_H = 297,
-  COLS = 4,
-  ROWS = 5,
-  CW = 46,
+  CW = 46, // card design size in mm (scaled up for fewer cards per sheet)
   CH = 54,
-  BLEED = 2;
-const GX = (PAGE_W - COLS * CW) / 2,
-  GY = (PAGE_H - ROWS * CH) / 2;
+  BLEED = 2,
+  MAX_W = 184, // the grid's room on A4 (crop marks and printer margins outside it)
+  MAX_H = 270;
+
+/** Cards per A4 sheet: columns × rows. */
+export const SHEET_LAYOUTS = [
+  { id: '20', cols: 4, rows: 5 },
+  { id: '12', cols: 3, rows: 4 },
+  { id: '6', cols: 2, rows: 3 },
+  { id: '4', cols: 2, rows: 2 },
+  { id: '1', cols: 1, rows: 1 },
+] as const;
+export type SheetLayoutId = (typeof SHEET_LAYOUTS)[number]['id'];
+
+/** Card size (mm) and QR code size (mm) for a layout. */
+export function layoutSize(id: SheetLayoutId): { scale: number; w: number; h: number; qr: number } {
+  const l = SHEET_LAYOUTS.find((x) => x.id === id) ?? SHEET_LAYOUTS[0];
+  const scale = Math.min(MAX_W / (l.cols * CW), MAX_H / (l.rows * CH));
+  return { scale, w: CW * scale, h: CH * scale, qr: 25 * scale };
+}
 const SPRINKLE = [
   [3.9, 19.5, 0.5, 0.6],
   [42.3, 17, 0.6, 0.7],
@@ -285,26 +300,44 @@ export const SHEET_CSS = `
 .ssq-card.ssq-dark .ssq-url{color:rgba(255,241,210,0.72)}
 .ssq-card.ssq-light .ssq-url{color:rgba(11,29,58,0.7)}
 .ssq-page{position:relative;width:${PAGE_W}mm;height:${PAGE_H}mm;overflow:hidden;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.ssq-bleed{position:absolute;left:${GX - BLEED}mm;top:${GY - BLEED}mm;width:${COLS * CW + 2 * BLEED}mm;height:${ROWS * CH + 2 * BLEED}mm}
-.ssq-grid{position:absolute;left:${GX}mm;top:${GY}mm;display:grid;grid-template-columns:repeat(${COLS},${CW}mm);grid-template-rows:repeat(${ROWS},${CH}mm)}
+.ssq-bleed{position:absolute}
+.ssq-grid{position:absolute;display:grid}
+.ssq-cell{position:relative;overflow:hidden}
+.ssq-cell>.ssq-card{transform-origin:0 0}
 .ssq-marks{position:absolute;inset:0;width:100%;height:100%}`;
 
-/** The A4 sheet: 20 cards with crop marks outside a 2 mm bleed. */
-export function sheetHtml(url: string, st: QrStyle, logo: string | null, t: CardTexts): string {
+/** The A4 sheet: cards in the chosen layout, crop marks outside a 2 mm bleed. */
+export function sheetHtml(
+  url: string,
+  st: QrStyle,
+  logo: string | null,
+  t: CardTexts,
+  layout: SheetLayoutId = '20',
+): string {
+  const l = SHEET_LAYOUTS.find((x) => x.id === layout) ?? SHEET_LAYOUTS[0];
+  const { scale, w, h } = layoutSize(l.id);
+  const COLS = l.cols,
+    ROWS = l.rows;
+  const GX = (PAGE_W - COLS * w) / 2,
+    GY = (PAGE_H - ROWS * h) / 2;
   const off = BLEED + 1.2,
     len = 5;
   let m = '';
   for (let k = 0; k <= COLS; k++) {
-    const x = GX + k * CW;
-    m += `<line x1="${x}" y1="${GY - off - len}" x2="${x}" y2="${GY - off}"/><line x1="${x}" y1="${GY + ROWS * CH + off}" x2="${x}" y2="${GY + ROWS * CH + off + len}"/>`;
+    const x = GX + k * w;
+    m += `<line x1="${x}" y1="${GY - off - len}" x2="${x}" y2="${GY - off}"/><line x1="${x}" y1="${GY + ROWS * h + off}" x2="${x}" y2="${GY + ROWS * h + off + len}"/>`;
   }
   for (let k = 0; k <= ROWS; k++) {
-    const y = GY + k * CH;
-    m += `<line x1="${GX - off - len}" y1="${y}" x2="${GX - off}" y2="${y}"/><line x1="${GX + COLS * CW + off}" y1="${y}" x2="${GX + COLS * CW + off + len}" y2="${y}"/>`;
+    const y = GY + k * h;
+    m += `<line x1="${GX - off - len}" y1="${y}" x2="${GX - off}" y2="${y}"/><line x1="${GX + COLS * w + off}" y1="${y}" x2="${GX + COLS * w + off + len}" y2="${y}"/>`;
   }
-  const card = cardHtml(url, st, logo, t);
-  return `<div class="ssq-page"><div class="ssq-bleed" style="background:${st.card === 'dark' ? '#071226' : '#fbf6ea'}"></div>
-<div class="ssq-grid">${Array.from({ length: COLS * ROWS }, () => card).join('')}</div>
+  const card = cardHtml(url, st, logo, t).replace(
+    '<div class="ssq-card',
+    `<div style="transform:scale(${scale})" class="ssq-card`,
+  );
+  const cell = `<div class="ssq-cell" style="width:${w}mm;height:${h}mm">${card}</div>`;
+  return `<div class="ssq-page"><div class="ssq-bleed" style="left:${GX - BLEED}mm;top:${GY - BLEED}mm;width:${COLS * w + 2 * BLEED}mm;height:${ROWS * h + 2 * BLEED}mm;background:${st.card === 'dark' ? '#071226' : '#fbf6ea'}"></div>
+<div class="ssq-grid" style="left:${GX}mm;top:${GY}mm;grid-template-columns:repeat(${COLS},${w}mm);grid-template-rows:repeat(${ROWS},${h}mm)">${Array.from({ length: COLS * ROWS }, () => cell).join('')}</div>
 <svg class="ssq-marks" viewBox="0 0 ${PAGE_W} ${PAGE_H}" stroke="#000" stroke-width="0.15">${m}</svg></div>`;
 }
 
