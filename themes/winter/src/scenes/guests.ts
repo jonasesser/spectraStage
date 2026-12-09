@@ -7,7 +7,7 @@
 import type { DrawState, SceneGreeting, SceneModule } from '@spectrastage/engine';
 import { canvasScene } from '@spectrastage/engine';
 import { drawGreetingCard } from '../card.ts';
-import { drawGuestFx, GUEST_FX, type GuestFx } from '../fx.ts';
+import { drawGuestFx, GUEST_FX, THEME_FX, type GuestFx } from '../fx.ts';
 import { background, mood, snow, snowOf, speedOf, stars, view, type Mood } from '../kit.ts';
 import { bokehLayer } from './landscape.ts';
 import { ceilingPart, floorPart } from './parts.ts';
@@ -50,6 +50,100 @@ function backing(g: CanvasRenderingContext2D, s: DrawState, a: number): void {
   g.fillRect(0, 0, s.w, s.h);
 }
 
+/** A number 0..1 from a greeting id (the same on every projector). */
+function idHash(id: string, k: number): number {
+  let h = 2166136261 ^ k;
+  for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);
+  h = Math.imul(h ^ (h >>> 15), 2246822507);
+  return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
+}
+
+/**
+ * A guest's effect, placed in the room: hearts, firework, snowball and stamp take about half of
+ * a wall at a spot of their own (every effect somewhere else); the shooting star flies and the
+ * lorry drives along the walls – over every wall the effect is played on.
+ */
+function playFx(
+  g: CanvasRenderingContext2D,
+  s: DrawState,
+  cur: { g: SceneGreeting; t: number; dur: number },
+  m: Mood,
+): void {
+  const v = view(s);
+  if (v.role === 'ground' || v.role === 'ceiling') return;
+  const kind = cur.g.fx as GuestFx;
+  const id = cur.g.id;
+  const colors = { main: m.main, hi: m.hi, deep: m.deep };
+  const W = v.main.w;
+  const H = v.main.h;
+  // copies of a world box (the room ring repeats)
+  const draw = (x0: number, y0: number, bw: number, bh: number, fn: (w: number, h: number) => void) => {
+    const offs = v.wrap ? [-v.wrap.w, 0, v.wrap.w] : [0];
+    for (const o of offs) {
+      const x = x0 + o;
+      if (x > v.r.x + v.r.w || x + bw < v.r.x) continue;
+      g.save();
+      g.translate(v.X(x), v.Y(y0));
+      fn(bw * v.ppm, bh * v.ppm);
+      g.restore();
+    }
+  };
+  if (kind === 'truck' || kind === 'star') {
+    // a band three walls wide around a spot on the main wall: in from the left, out to the right
+    const spot = v.main.x + W * (0.38 + 0.24 * idHash(id, 1));
+    const bw = W * 3;
+    const x0 = spot - bw / 2;
+    if (kind === 'truck') {
+      const len = Math.min(W * 0.62, H * 0.8);
+      draw(x0, v.main.y, bw, H, (w, h) =>
+        drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors, {
+          length: len * v.ppm,
+          park: w / 2,
+          ground: h * 0.9,
+        }),
+      );
+    } else {
+      const y0 = v.main.y + H * (0.05 + 0.15 * idHash(id, 2));
+      draw(x0, y0, bw, H * 0.7, (w, h) =>
+        drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors),
+      );
+    }
+    return;
+  }
+  const seed = Math.floor(idHash(id, 50) * 2 ** 31);
+  if (THEME_FX.includes(kind)) {
+    // the theme's own effects fill the wall (each wall it is played on), the name in the middle
+    const wall = v.role === 'main' ? v.main : v.r;
+    draw(wall.x, wall.y, wall.w, wall.h, (w, h) =>
+      drawGuestFx(
+        g,
+        w,
+        h,
+        kind,
+        cur.g.name,
+        cur.g.text,
+        cur.t,
+        cur.dur,
+        colors,
+        undefined,
+        seed + (v.role === 'main' ? 0 : 1 + v.idx),
+      ),
+    );
+    return;
+  }
+  // the others: on this wall (the main wall, or each wall when played on all walls) at a spot
+  const wall = v.role === 'main' ? v.main : v.r;
+  const u = Math.min(wall.w, wall.h) * 0.58;
+  const bw = Math.min(wall.w * 0.9, u * 1.35);
+  const bh = Math.min(wall.h * 0.9, u);
+  const k = v.role === 'main' ? 0 : 1 + v.idx;
+  const cx = wall.x + bw / 2 + (wall.w - bw) * (0.15 + 0.7 * idHash(id, 3 + k));
+  const cy = wall.y + bh / 2 + (wall.h - bh) * (0.2 + 0.5 * idHash(id, 9 + k));
+  draw(cx - bw / 2, cy - bh / 2, bw, bh, (w, h) =>
+    drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors, undefined, seed),
+  );
+}
+
 /** Played in over the running scene while greetings are queued. */
 export const greetingPop: SceneModule = canvasScene('greetingPop', (g, s, f) => {
   g.clearRect(0, 0, s.w, s.h);
@@ -58,20 +152,21 @@ export const greetingPop: SceneModule = canvasScene('greetingPop', (g, s, f) => 
   const m = mood(s);
   if (cur.g.fx) {
     // a guest's effect: over the scene, with the sender's name
-    if ((GUEST_FX as readonly string[]).includes(cur.g.fx))
-      drawGuestFx(g, s.w, s.h, cur.g.fx as GuestFx, cur.g.name, cur.g.text, cur.t, cur.dur, {
-        main: m.main,
-        hi: m.hi,
-        deep: m.deep,
-      });
+    if ((GUEST_FX as readonly string[]).includes(cur.g.fx)) playFx(g, s, cur, m);
     return;
   }
+  if (view(s).role === 'ground' || view(s).role === 'ceiling') return;
   const fade = Math.min(1, cur.t / 0.6, (cur.dur - cur.t) / 0.6);
-  backing(g, s, Math.max(0, fade));
+  backing(g, s, Math.max(0, fade) * 0.8);
+  // about two thirds of the wall, a little off the middle (each greeting elsewhere), floating gently
   const u = Math.min(s.w, s.h);
-  const bw = Math.min(s.w * 0.86, u * 1.1);
-  const bh = Math.min(s.h * 0.86, u * 0.95);
-  card(g, s, { x: (s.w - bw) / 2, y: (s.h - bh) / 2, w: bw, h: bh }, cur.g, m, cur.t, cur.dur);
+  const bw = Math.min(s.w * 0.7, u * 0.85);
+  const bh = Math.min(s.h * 0.7, u * 0.72);
+  const k = view(s).idx;
+  const dx = (idHash(cur.g.id, 20 + k) - 0.5) * (s.w - bw) * 0.7;
+  const dy = (idHash(cur.g.id, 30 + k) - 0.5) * (s.h - bh) * 0.6;
+  const fl = Math.sin(cur.t * 0.5 + idHash(cur.g.id, 40) * 6) * u * 0.008;
+  card(g, s, { x: (s.w - bw) / 2 + dx, y: (s.h - bh) / 2 + dy + fl, w: bw, h: bh }, cur.g, m, cur.t, cur.dur);
 });
 
 export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) => {

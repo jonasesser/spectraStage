@@ -496,6 +496,20 @@ describe('private themes & branding', () => {
   });
 });
 
+describe('effects with a name', () => {
+  it('lets the operator queue a guest effect (also a theme effect) without a name', async () => {
+    const { owner } = await createShow();
+    expect((await owner.cmd({ t: 'greeting.fx', fx: 'glitter', text: 'Frohes Fest' })).type).toBe('ack');
+    await owner.wait((m) => m.type === 'snapshot' && !!m.state.greetings?.some((g) => g.fx === 'glitter'));
+    const g = owner.state!.greetings!.find((x) => x.fx === 'glitter')!;
+    expect(g).toMatchObject({ name: '', text: 'Frohes Fest', photo: false });
+    // queued right away on the main wall, and closed for guests (no wall was set up)
+    await owner.wait((m) => m.type === 'snapshot' && !!m.state.greetings?.some((x) => x.slot !== undefined));
+    expect(owner.state!.guestWall!.open).toBe(false);
+    owner.close();
+  });
+});
+
 describe('guest page in a frame', () => {
   it('lets only the configured sites frame the guest page, nothing else', async () => {
     await ctx.close();

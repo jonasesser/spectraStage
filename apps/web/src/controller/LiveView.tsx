@@ -1,4 +1,5 @@
 import { ZombieCam } from './ZombieCam.tsx';
+import { FX_LABEL, FX_WISH_MAX, FX_WISHES, GUEST_FX, type GuestFx } from '@spectrastage/theme-winter/fx';
 import { useContext, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
 import { shownThemes } from '../lib/themes.ts';
@@ -152,6 +153,8 @@ export function LiveView() {
           </div>
         )}
       </section>
+
+      {theme.id === 'winter' && <NamedFx L={L} />}
 
       <CreaturesPanel state={state} themeId={theme.id} L={L} />
 
@@ -385,5 +388,64 @@ function usesHalloween(state: SessionState): boolean {
       const id = s.playback.playlistId;
       return !!state.playlists.find((p) => p.id === id)?.items.some((i) => halloween(i.scene.themeId));
     })
+  );
+}
+
+/**
+ * The guests' effects for the operator too: with a name and a wish (both optional), queued like the
+ * guests' ones and played where the greeting wall plays (Settings → Guest greetings).
+ */
+function NamedFx({ L }: { L: Tr }) {
+  const store = useStore();
+  const [name, setName] = useState('');
+  const [wish, setWish] = useState<string>(FX_WISHES[0]);
+  const [sent, setSent] = useState<GuestFx | null>(null);
+  const send = (fx: GuestFx) =>
+    void store.send({ t: 'greeting.fx', fx, name: name.trim(), text: wish.trim() }).then((ok) => {
+      if (!ok) return;
+      setSent(fx);
+      setTimeout(() => setSent((v) => (v === fx ? null : v)), 900);
+    });
+  return (
+    <section className="panel stack">
+      <div className="section-title">
+        <h2>{L('Effects with a name', 'Effekte mit Namen')}</h2>
+        <span className="muted small">
+          {L('like the guests – queued', 'wie bei den Gästen – in der Warteschlange')}
+        </span>
+      </div>
+      <div className="row" style={{ flexWrap: 'wrap' }}>
+        <input
+          value={name}
+          maxLength={40}
+          placeholder={L('Name (optional)', 'Name (optional)')}
+          onChange={(e) => setName(e.target.value)}
+          style={{ flex: '1 1 10rem' }}
+        />
+        <input
+          value={wish}
+          maxLength={FX_WISH_MAX}
+          list="fx-wishes"
+          placeholder={L('Wish (optional)', 'Wunsch (optional)')}
+          onChange={(e) => setWish(e.target.value)}
+          style={{ flex: '2 1 14rem' }}
+        />
+        <datalist id="fx-wishes">
+          {FX_WISHES.map((w) => (
+            <option key={w} value={w} />
+          ))}
+        </datalist>
+      </div>
+      <div className="tiles">
+        {GUEST_FX.map((k) => (
+          <button key={k} className={`tile${sent === k ? ' fired' : ''}`} onClick={() => send(k)}>
+            <span className="ti" aria-hidden="true">
+              {FX_LABEL[k].icon}
+            </span>
+            {L(FX_LABEL[k].en, FX_LABEL[k].de)}
+          </button>
+        ))}
+      </div>
+    </section>
   );
 }

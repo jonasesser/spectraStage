@@ -774,6 +774,30 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       }
       return res(cmd.t === 'greeting.hide' ? 'greeting hidden' : 'greeting again');
     }
+    case 'greeting.fx': {
+      // the greeting wall is needed to queue it (made closed for guests if there is none yet)
+      state.guestWall ??= {
+        code: ctx.newSecret?.() ?? fail('unavailable', 'Not available'),
+        open: false,
+        sec: 12,
+        where: 'main',
+        qr: false,
+      };
+      const list = state.greetings ?? [];
+      if (list.length >= 1200) fail('full', 'Too many greetings');
+      state.greetings = [
+        ...list,
+        {
+          id: ctx.newId(),
+          name: (cmd.name ?? '').replace(/[\u0000-\u001f\u007f]/g, ''),
+          text: (cmd.text ?? '').replace(/[\u0000-\u001f\u007f]/g, ''),
+          at: ctx.now,
+          photo: false,
+          fx: cmd.fx,
+        },
+      ];
+      return res('effect queued');
+    }
     case 'greeting.delete':
       state.greetings = (state.greetings ?? []).filter((x) => x.id !== cmd.id);
       return res('greeting deleted');

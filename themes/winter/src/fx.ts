@@ -1,12 +1,22 @@
 /**
- * Little effects guests send instead of a greeting (heart, shooting star, firework, snowball,
- * stamp, express delivery), always with the sender's name. Self-contained (no engine imports):
- * the guest page shows the same animation as a preview.
+ * Little effects guests (or the operator) send instead of a greeting – heart, shooting star,
+ * firework, snowball, stamp, express delivery and the theme's own effects – with the sender's
+ * name and a wish. The guest page shows the same animation as a preview.
  */
 import type { CardColors } from './card.ts';
+import { createRng, GUEST_FX_IDS, type GuestFxId } from '@spectrastage/shared';
+import { effects } from './effects.ts';
 
-export const GUEST_FX = ['heart', 'star', 'firework', 'snowball', 'stamp', 'truck'] as const;
-export type GuestFx = (typeof GUEST_FX)[number];
+export const GUEST_FX = GUEST_FX_IDS;
+export type GuestFx = GuestFxId;
+/** Of them, the theme's own effects (they cover the whole wall, with the name in the middle). */
+export const THEME_FX: readonly GuestFx[] = [
+  'glitter',
+  'shootingStar',
+  'snowGust',
+  'goldFirework',
+  'ringOfLight',
+];
 
 /** How long one effect plays (s). */
 export const FX_SEC = 8;
@@ -18,6 +28,11 @@ export const FX_LABEL: Record<GuestFx, { icon: string; de: string; en: string }>
   snowball: { icon: '⚪', de: 'Schneeball', en: 'Snowball' },
   stamp: { icon: '🔖', de: 'Weihnachtsstempel', en: 'Christmas stamp' },
   truck: { icon: '🚚', de: 'Express-Lieferung', en: 'Express delivery' },
+  glitter: { icon: '✨', de: 'Glitzerregen', en: 'Glitter rain' },
+  shootingStar: { icon: '💫', de: 'Sternschnuppen-Regen', en: 'Shooting star shower' },
+  snowGust: { icon: '🌨️', de: 'Schneegestöber', en: 'Snow gust' },
+  goldFirework: { icon: '🎇', de: 'Gold-Feuerwerk', en: 'Gold firework' },
+  ringOfLight: { icon: '⭕', de: 'Lichtring', en: 'Ring of light' },
 };
 
 const SANS = '"Montserrat", "Helvetica Neue", "Segoe UI", Arial, sans-serif';
@@ -91,6 +106,16 @@ export const FX_WISHES = [
 ] as const;
 export const FX_WISH_MAX = 40;
 
+/**
+ * Where the lorry drives in a wider picture (the band over several walls): its length, where it
+ * stops (centre) and the line it drives on – all in px of that picture.
+ */
+export interface FxRoad {
+  length: number;
+  park: number;
+  ground: number;
+}
+
 export function drawGuestFx(
   g: CanvasRenderingContext2D,
   w: number,
@@ -101,7 +126,29 @@ export function drawGuestFx(
   t: number,
   dur: number,
   c: CardColors,
+  road?: FxRoad,
+  seed = 1,
 ): void {
+  const theme = effects.find((e) => e.id === kind);
+  if (theme) {
+    // the theme's own effect over the whole picture, the name and wish in the middle
+    const u0 = Math.min(w, h);
+    theme.draw(g, {
+      w,
+      h,
+      ppm: u0 / 6,
+      t,
+      progress: Math.min(1, t / dur),
+      duration: dur,
+      seed,
+      params: {},
+      rng: createRng(seed),
+    });
+    g.globalCompositeOperation = 'source-over';
+    g.globalAlpha = 1;
+    signature(g, w, h * 0.5, u0 * 0.85, name, wish, easeOut((t - 0.5) / 0.7) * clamp01((dur - t) / 0.8), c);
+    return;
+  }
   const u = Math.min(w, h);
   const out = clamp01((dur - t) / 0.8);
   g.save();
@@ -243,7 +290,7 @@ export function drawGuestFx(
     // a puff of glitter when it lands
     sparks(g, w / 2, h * 0.45, u * 0.45, (t - 0.65) / 1.2, [RED, c.main, c.hi], 5, 36, 0.2);
   } else {
-    drawDelivery(g, w, h, u, name, wish, t, dur, c);
+    drawDelivery(g, w, h, u, name, wish, t, dur, c, road);
   }
   g.restore();
 }
@@ -520,13 +567,15 @@ function drawDelivery(
   t: number,
   dur: number,
   c: CardColors,
+  road?: FxRoad,
 ): void {
-  const L = Math.min(w * 0.84, h * 1.2); // whole lorry
+  const L = road?.length ?? Math.min(w * 0.84, h * 1.2); // whole lorry
   const H = L * 0.3; // height of the container
-  const ground = h * 0.8;
-  const TIN = 2.3;
-  const TOUT = 1.9;
-  const parkX = w / 2 - L / 2;
+  const ground = road?.ground ?? h * 0.8;
+  // a long way over several walls takes a little longer
+  const TIN = road ? 2.9 : 2.3;
+  const TOUT = road ? 2.3 : 1.9;
+  const parkX = (road?.park ?? w / 2) - L / 2;
   // position of the back of the lorry: in with braking, out with accelerating
   let x: number;
   let speed: number;
@@ -569,10 +618,10 @@ function drawDelivery(
   g.fillStyle = sh;
   g.fillRect(x - L * 0.1, ground - L * 0.6, L * 1.2, L * 1.2);
   g.restore();
-  const road = g.createLinearGradient(0, ground, 0, ground + R * 0.6);
-  road.addColorStop(0, rgba('#e9f0ff', 0.28));
-  road.addColorStop(1, rgba('#e9f0ff', 0));
-  g.fillStyle = road;
+  const roadG = g.createLinearGradient(0, ground, 0, ground + R * 0.6);
+  roadG.addColorStop(0, rgba('#e9f0ff', 0.28));
+  roadG.addColorStop(1, rgba('#e9f0ff', 0));
+  g.fillStyle = roadG;
   g.fillRect(0, ground - R * 0.02, w, R * 0.6);
 
   // headlight light: a soft cone and a pool of light on the snow ahead

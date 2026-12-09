@@ -510,6 +510,25 @@ export const FacadeSchema = z.object({
 });
 export type Facade = z.infer<typeof FacadeSchema>;
 
+/**
+ * Effects a guest (or the operator) can send with a name: the guest effects of the Christmas
+ * theme and its own effects (glitter … ring of light) – the same list everywhere.
+ */
+export const GUEST_FX_IDS = [
+  'heart',
+  'star',
+  'firework',
+  'snowball',
+  'stamp',
+  'truck',
+  'glitter',
+  'shootingStar',
+  'snowGust',
+  'goldFirework',
+  'ringOfLight',
+] as const;
+export type GuestFxId = (typeof GUEST_FX_IDS)[number];
+
 export const GreetingSchema = z.object({
   id: z.string().max(40),
   name: z.string().max(40),
@@ -524,7 +543,7 @@ export const GreetingSchema = z.object({
   /** The guest chose to show the whole photo (never cut out). */
   whole: z.boolean().optional(),
   /** Instead of a greeting: a little effect with the sender's name (heart, firework …). */
-  fx: z.enum(['heart', 'star', 'firework', 'snowball', 'stamp', 'truck']).optional(),
+  fx: z.enum(GUEST_FX_IDS).optional(),
   /** How long its turn lasts (ms), set together with the slot. */
   dur: z.number().optional(),
   /** When it is shown (show time, ms) – set when it gets its turn in the queue. */
@@ -765,6 +784,13 @@ export const CommandSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('greeting.hide'), id: z.string().max(40), hidden: z.boolean() }),
   /** Show a greeting again (it queues up once more). */
   z.object({ t: z.literal('greeting.replay'), id: z.string().max(40) }),
+  /** The operator sends a guest effect (with an optional name and wish) – queued like the guests'. */
+  z.object({
+    t: z.literal('greeting.fx'),
+    fx: z.enum(GUEST_FX_IDS),
+    name: z.string().trim().max(40).optional(),
+    text: z.string().trim().max(40).optional(),
+  }),
   z.object({ t: z.literal('greeting.delete'), id: z.string().max(40) }),
   z.object({ t: z.literal('greeting.deleteAll') }),
   z.object({ t: z.literal('brand.removeLogo') }),

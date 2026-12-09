@@ -19,6 +19,7 @@ import {
   ClientMessageSchema,
   OutputSchema,
   PlaylistSchema,
+  GUEST_FX_IDS,
   PROTOCOL_VERSION,
   StageAmbientSchema,
   SurfaceSchema,
@@ -600,7 +601,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         whole: z.boolean().optional(),
         aspect: z.number().min(0.1).max(10).optional(),
         /** Only an effect (heart, firework …) with the name instead of a greeting. */
-        fx: z.enum(['heart', 'star', 'firework', 'snowball', 'stamp', 'truck']).optional(),
+        fx: z.enum(GUEST_FX_IDS).optional(),
         /** A wish for the whole show: more / less snow or a colour mood. */
         wish: z.enum(['snowMore', 'snowLess', 'gold', 'silver', 'warm', 'blue']).optional(),
         consent: z.literal(true).optional(),
