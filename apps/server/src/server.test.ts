@@ -8,6 +8,7 @@ import { catalog } from '@spectrastage/catalog/manifests';
 import { PROTOCOL_VERSION, type Command, type ServerMessage, type SessionState } from '@spectrastage/shared';
 import { loadConfig, origins } from './config.ts';
 import { buildApp, type AppContext } from './app.ts';
+import { zipStream } from './zip.ts';
 
 let dir: string;
 let ctx: AppContext;
@@ -589,6 +590,65 @@ describe('greeting wall', () => {
     expect((await api('POST', `/api/guest/${code}`, { text: 'x', consent: true })).status).toBe(403);
     await owner.cmd({ t: 'guest.newLink' });
     expect((await api('GET', `/api/guest/${code}`)).status).toBe(404);
+    owner.close();
+  });
+});
+
+describe('show package', () => {
+  async function importPkg(token: string, sec: number) {
+    const pkg = {
+      format: 'spectrastage-paket',
+      version: 1,
+      name: 'Test',
+      playlists: [
+        {
+          id: 'abend',
+          name: 'Abend',
+          items: [
+            { scene: 'winter/snowfall', sec },
+            { scene: 'winter/greetingWall', sec: 60 },
+          ],
+        },
+      ],
+    };
+    const chunks: Buffer[] = [];
+    for await (const c of zipStream([
+      { name: 'paket.json', data: async () => Buffer.from(JSON.stringify(pkg)) },
+    ]))
+      chunks.push(c as Buffer);
+    const res = await fetch(`http://${base}/api/package`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/zip', authorization: `Bearer ${token}` },
+      body: Buffer.concat(chunks),
+    });
+    return { status: res.status, data: (await res.json()) as any };
+  }
+
+  it('creates its running order and starts it; re-import brings a deleted one back and updates it', async () => {
+    const { owner, ownerToken } = await createShow();
+    const first = await importPkg(ownerToken, 300);
+    expect(first.status, JSON.stringify(first.data)).toBe(201);
+    expect(first.data).toMatchObject({ playlists: 1, playing: 'Abend', skipped: [] });
+    await owner.wait((m) => m.type === 'snapshot' && m.state.playlists.some((p) => p.id === 'pkg-abend'));
+    expect(
+      owner.state!.surfaces.every(
+        (s) => s.playback.mode === 'playlist' && s.playback.playlistId === 'pkg-abend',
+      ),
+    ).toBe(true);
+    // deleted by hand …
+    expect((await owner.cmd({ t: 'playlist.delete', playlistId: 'pkg-abend' })).type).toBe('ack');
+    await owner.wait((m) => m.type === 'snapshot' && !m.state.playlists.some((p) => p.id === 'pkg-abend'));
+    // … and back with the next import
+    expect((await importPkg(ownerToken, 300)).status).toBe(201);
+    await owner.wait((m) => m.type === 'snapshot' && m.state.playlists.some((p) => p.id === 'pkg-abend'));
+    // a changed package updates it
+    expect((await importPkg(ownerToken, 420)).status).toBe(201);
+    await owner.wait(
+      (m) =>
+        m.type === 'snapshot' &&
+        m.state.playlists.find((p) => p.id === 'pkg-abend')?.items[0]?.durationSec === 420,
+    );
+    expect(owner.state!.playlists.filter((p) => p.id === 'pkg-abend')).toHaveLength(1);
     owner.close();
   });
 });
