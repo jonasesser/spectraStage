@@ -150,6 +150,19 @@ export interface FxRoad {
   ground: number;
 }
 
+let splatCanvas: HTMLCanvasElement | null = null;
+/** A reused canvas for the snowball splat. */
+function splatLayer(w: number, h: number): HTMLCanvasElement {
+  splatCanvas ??= document.createElement('canvas');
+  const W = Math.ceil(w);
+  const H = Math.ceil(h);
+  if (splatCanvas.width !== W || splatCanvas.height !== H) {
+    splatCanvas.width = W;
+    splatCanvas.height = H;
+  }
+  return splatCanvas;
+}
+
 export function drawGuestFx(
   g: CanvasRenderingContext2D,
   w: number,
@@ -256,40 +269,113 @@ export function drawGuestFx(
       g.fill();
     } else {
       const it = t - 1.4;
-      // the splat: grows in a flash, spiky like the original, now with a soft shading, a cool
-      // rim and a faint shadow so it sits on the wall instead of being a flat white shape
+      // the splat: grows in a flash, with a soft shading, a cool rim and a faint shadow so it
+      // sits on the wall instead of being a flat white shape
       const R = u * 0.22 * easeOut(it / 0.25);
       const a = out;
       const cx = w / 2;
       const cy = h * 0.42;
-      const N = 26;
+      // an organic splat: a lumpy body (a few slow waves round the edge, never regular), some
+      // short splash fingers with round blobs at their tips, and loose flecks around it
+      const ph = [hash(31), hash(37), hash(41)].map((v) => v * Math.PI * 2);
+      const fingers = Array.from({ length: 8 }, (_, i) => ({
+        ang: (i / 8 + (hash(i + 101) - 0.5) * 0.09) * Math.PI * 2,
+        len: 0.18 + 0.42 * hash(i + 111) * hash(i + 117),
+        tip: 0.06 + 0.06 * hash(i + 121),
+      }));
+      const flecks = Array.from({ length: 11 }, (_, i) => ({
+        ang: hash(i + 131) * Math.PI * 2,
+        d: 1.12 + 0.55 * hash(i + 137),
+        r: 0.025 + 0.04 * hash(i + 141),
+      }));
       const shape = (dx: number, dy: number, k: number) => {
-        g.beginPath();
-        for (let i = 0; i < N; i++) {
-          const ang = (i / N) * Math.PI * 2;
-          // long and short lobes in turn, like the original splash
-          const rr = R * k * (i % 2 ? 0.66 + 0.22 * hash(i + 31) : 0.86 + 0.32 * hash(i + 17));
-          const x = cx + dx + Math.cos(ang) * rr;
-          const y = cy + dy + Math.sin(ang) * rr;
-          if (i) g.lineTo(x, y);
-          else g.moveTo(x, y);
+        const rad = (ang: number) =>
+          R *
+          k *
+          (0.8 +
+            0.1 * Math.sin(3 * ang + ph[0]!) +
+            0.07 * Math.sin(5 * ang + ph[1]!) +
+            0.04 * Math.sin(9 * ang + ph[2]!));
+        const p = new Path2D();
+        const M = 60;
+        const pts = Array.from({ length: M }, (_, i) => {
+          const ang = (i / M) * Math.PI * 2;
+          return [cx + dx + Math.cos(ang) * rad(ang), cy + dy + Math.sin(ang) * rad(ang)] as const;
+        });
+        const mid = (i: number) => {
+          const q0 = pts[i % M]!;
+          const q1 = pts[(i + 1) % M]!;
+          return [(q0[0] + q1[0]) / 2, (q0[1] + q1[1]) / 2] as const;
+        };
+        p.moveTo(...mid(0));
+        for (let i = 1; i <= M; i++) p.quadraticCurveTo(pts[i % M]![0], pts[i % M]![1], ...mid(i));
+        p.closePath();
+        const parts = [p];
+        for (const f of fingers) {
+          const r0 = rad(f.ang) * 0.92;
+          const L = r0 + R * k * f.len;
+          const tr = R * k * f.tip;
+          const ux = Math.cos(f.ang);
+          const uy = Math.sin(f.ang);
+          const w0 = R * k * 0.11;
+          const q = new Path2D();
+          q.moveTo(cx + dx + ux * r0 * 0.8 - uy * w0, cy + dy + uy * r0 * 0.8 + ux * w0);
+          q.quadraticCurveTo(
+            cx + dx + ux * (L - tr) - uy * tr * 0.5,
+            cy + dy + uy * (L - tr) + ux * tr * 0.5,
+            cx + dx + ux * L - uy * tr * 0.7,
+            cy + dy + uy * L + ux * tr * 0.7,
+          );
+          q.arc(
+            cx + dx + ux * L,
+            cy + dy + uy * L,
+            tr * 0.72,
+            f.ang + Math.PI / 2,
+            f.ang - Math.PI / 2,
+            true,
+          );
+          q.quadraticCurveTo(
+            cx + dx + ux * (L - tr) + uy * tr * 0.5,
+            cy + dy + uy * (L - tr) - ux * tr * 0.5,
+            cx + dx + ux * r0 * 0.8 + uy * w0,
+            cy + dy + uy * r0 * 0.8 - ux * w0,
+          );
+          q.closePath();
+          parts.push(q);
         }
-        g.closePath();
+        for (const f of flecks) {
+          const q = new Path2D();
+          const x = cx + dx + Math.cos(f.ang) * R * k * f.d;
+          const y = cy + dy + Math.sin(f.ang) * R * k * f.d;
+          q.ellipse(x, y, R * k * f.r * 1.2, R * k * f.r, f.ang, 0, Math.PI * 2);
+          parts.push(q);
+        }
+        return parts;
       };
       glow(g, cx, cy, R * 2, '#cfe0ff', 0.18 * a);
-      g.fillStyle = `rgba(10,20,45,${0.35 * a})`;
-      shape(u * 0.006, u * 0.01, 1.02);
-      g.fill();
-      const sg = g.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R * 1.15);
-      sg.addColorStop(0, `rgba(255,255,255,${0.97 * a})`);
-      sg.addColorStop(0.6, `rgba(238,243,252,${0.95 * a})`);
-      sg.addColorStop(1, `rgba(196,212,240,${0.92 * a})`);
-      g.fillStyle = sg;
-      shape(0, 0, 1);
-      g.fill();
-      g.strokeStyle = `rgba(180,205,245,${0.5 * a})`;
-      g.lineWidth = Math.max(1, u * 0.002);
-      g.stroke();
+      // all parts drawn opaque on a layer of their own, then laid on at once (no seams where
+      // the fingers meet the body)
+      const L = splatLayer(w, h);
+      const lg = L.getContext('2d')!;
+      lg.clearRect(0, 0, w, h);
+      lg.fillStyle = 'rgba(10,20,45,0.35)';
+      for (const q of shape(u * 0.006, u * 0.01, 1.02)) lg.fill(q);
+      lg.globalCompositeOperation = 'destination-out';
+      const body = shape(0, 0, 1);
+      for (const q of body) lg.fill(q);
+      lg.globalCompositeOperation = 'source-over';
+      const sg = lg.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R * 1.5);
+      sg.addColorStop(0, '#ffffff');
+      sg.addColorStop(0.5, '#eef3fc');
+      sg.addColorStop(1, '#c4d4f0');
+      lg.fillStyle = sg;
+      for (const q of body) lg.fill(q);
+      lg.strokeStyle = 'rgba(180,205,245,0.45)';
+      lg.lineWidth = Math.max(1, u * 0.002);
+      lg.stroke(body[0]!);
+      g.globalAlpha = a * 0.96;
+      g.drawImage(L, 0, 0, w, h);
+      g.globalAlpha = 1;
       // little sparkles of ice in the snow
       for (let i = 0; i < 14; i++) {
         const ang = hash(i + 80) * Math.PI * 2;
