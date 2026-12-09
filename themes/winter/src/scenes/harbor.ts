@@ -20,7 +20,9 @@ import {
   view,
   type Mood,
   type View,
+  type BrandTexts,
 } from '../kit.ts';
+import { brandOf } from './greeting.ts';
 import { ceilingPart, floorPart } from './parts.ts';
 import { drawStar } from './tree.ts';
 
@@ -468,14 +470,23 @@ function quay(g: CanvasRenderingContext2D, v: View, m: Mood, t: number, lamps: L
 // The ship
 // ---------------------------------------------------------------------------
 
-function ship(g: CanvasRenderingContext2D, v: View, m: Mood, t: number, x: number, lamps: Lamp[]): void {
+function ship(
+  g: CanvasRenderingContext2D,
+  v: View,
+  m: Mood,
+  t: number,
+  x: number,
+  lamps: Lamp[],
+  logo: BrandTexts['logo'] = null,
+): void {
   const H = v.walls.h;
   const wl = hz(v) + H * 0.16; // waterline (out on the water, in front of the quay)
   const L = Math.min(H * 1.15, 7.5);
   const hh = H * 0.06;
   const bob = Math.sin(t * 0.7) * H * 0.002;
   const y = wl + bob;
-  const deck = y - hh;
+  // a real container ship stands high out of the water: room for the name on the hull
+  const deck = y - hh * 1.7;
   const sx = x - L / 2;
   const ex = x + L / 2;
   // wake behind (left: it sails to the right)
@@ -518,6 +529,19 @@ function ship(g: CanvasRenderingContext2D, v: View, m: Mood, t: number, x: numbe
     '#3a1216',
   );
   seg(g, v, sx, deck, ex - L * 0.06, deck, rgba(m.main, 0.5), 0.012);
+  // the show's own logo painted on the hull (from the show package – no logo, plain hull)
+  if (logo) {
+    const hd = y - deck - hh * 0.18;
+    const lh = hd * 0.8;
+    const lw = Math.min(L * 0.32, lh * logo.aspect);
+    const lhh = lw / logo.aspect;
+    const lx = ex - L * 0.3 - lw / 2;
+    const ly = deck + (hd - lhh) / 2;
+    g.save();
+    g.globalAlpha = 0.9;
+    g.drawImage(logo.img, v.X(lx), v.Y(ly), lw * v.ppm, lhh * v.ppm);
+    g.restore();
+  }
   // containers on deck, in bays
   const cw = L * 0.055;
   const chh = hh * 0.62;
@@ -740,9 +764,10 @@ export const harborNight: SceneModule = canvasScene('harborNight', (g, s, f) => 
   const sx = v.wrap
     ? v.wrap.x + mod(v.main.x - 3 - v.wrap.x + t * (span / 100), span)
     : v.walls.x - 7 + mod(t * (span / 100), span);
-  for (const x of v.xs(sx, 7)) ship(g, v, m, t, x, lamps);
+  const logo = brandOf(s).logo;
+  for (const x of v.xs(sx, 7)) ship(g, v, m, t, x, lamps, logo);
   water(g, v, m, t, lamps);
   // the ship sits in front of the water's surface: drawn again over its reflections
-  for (const x of v.xs(sx, 7)) ship(g, v, m, t, x, []);
+  for (const x of v.xs(sx, 7)) ship(g, v, m, t, x, [], logo);
   snow(g, s, v, t, snowOf(s, m, 0.6));
 });
