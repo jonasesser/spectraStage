@@ -652,3 +652,38 @@ describe('show package', () => {
     owner.close();
   });
 });
+
+describe('greeting queue under load', () => {
+  it('ten guests at the same moment: all queued one after another, none dropped, no overlap', async () => {
+    const { owner } = await createShow();
+    expect((await owner.cmd({ t: 'guest.setup', open: true })).type).toBe('ack');
+    await owner.wait((m) => m.type === 'snapshot' && !!m.state.guestWall);
+    const code = owner.state!.guestWall!.code;
+    const fx = ['heart', 'snowball', 'firework', 'stamp', 'star'] as const;
+    const res = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        api(
+          'POST',
+          `/api/guest/${code}`,
+          i % 2
+            ? { name: `Gast ${i}`, fx: fx[i % fx.length], text: 'Frohe Weihnachten' }
+            : { name: `Gast ${i}`, text: `Gruß ${i}`, consent: true },
+        ),
+      ),
+    );
+    expect(res.map((r) => r.status)).toEqual(Array(10).fill(201));
+    await owner.wait(
+      (m) =>
+        m.type === 'snapshot' &&
+        (m.state.greetings ?? []).length === 10 &&
+        (m.state.greetings ?? []).every((g) => g.slot !== undefined),
+    );
+    const q = [...owner.state!.greetings!].sort((a, b) => a.slot! - b.slot!);
+    for (let i = 1; i < q.length; i++)
+      expect(q[i]!.slot).toBeGreaterThanOrEqual(q[i - 1]!.slot! + q[i - 1]!.dur!);
+    // the play-in on the main wall lasts until the last one is done
+    const ins = owner.state!.surfaces.find((s) => s.insert?.scene.sceneId === 'greetingPop')!.insert!;
+    expect(ins.endAt).toBe(q.at(-1)!.slot! + q.at(-1)!.dur!);
+    owner.close();
+  });
+});
