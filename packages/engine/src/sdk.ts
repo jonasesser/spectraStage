@@ -76,6 +76,8 @@ export interface SceneGreeting {
   dur?: number;
   /** A little effect with the sender's name instead of a greeting. */
   fx?: string;
+  /** The guest's page language (fixed wall words follow it). */
+  lang?: 'de' | 'en';
 }
 
 export interface SceneGreetings {
@@ -90,7 +92,7 @@ export interface SceneGreetings {
   weather(): {
     snow: number;
     mood: { from: string; to: string; k: number } | null;
-    note: { name: string; kind: string; value: string; age: number } | null;
+    note: { name: string; kind: string; value: string; age: number; lang?: 'de' | 'en' } | null;
   };
   /** The photo once loaded – the people cut out when possible (null: none / loading). */
   photo(id: string): { img: CanvasImageSource; aspect: number; cut: boolean } | null;

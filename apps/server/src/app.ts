@@ -626,6 +626,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         /** A wish for the whole show: more / less snow or a colour mood. */
         wish: z.enum(['snowMore', 'snowLess', 'gold', 'silver', 'warm', 'blue']).optional(),
         consent: z.literal(true).optional(),
+        lang: z.enum(['de', 'en']).optional(),
       })
       .parse(req.body);
     if (body.wish) {
@@ -638,6 +639,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
           : body.wish === 'snowLess'
             ? { snow: -1 }
             : { mood: body.wish },
+        body.lang,
       );
       if (r !== 'ok')
         throw new HubError(
@@ -684,6 +686,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       ...(file && body.cut && !body.whole ? { cut: true } : {}),
       ...(file && body.whole ? { whole: true } : {}),
       ...(body.fx ? { fx: body.fx } : {}),
+      ...(body.lang === 'en' ? { lang: 'en' as const } : {}),
     });
     if (r !== 'ok') {
       if (file) hub.onGreetingGone?.(sid, id);

@@ -73,6 +73,7 @@ function playFx(
   if (v.role === 'ground' || v.role === 'ceiling') return;
   const kind = cur.g.fx as GuestFx;
   const id = cur.g.id;
+  const lang = cur.g.lang ?? 'de';
   const colors = { main: m.main, hi: m.hi, deep: m.deep };
   const W = v.main.w;
   const H = v.main.h;
@@ -96,16 +97,25 @@ function playFx(
     if (kind === 'truck') {
       const len = Math.min(W * 0.62, H * 0.8);
       draw(x0, v.main.y, bw, H, (w, h) =>
-        drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors, {
-          length: len * v.ppm,
-          park: w / 2,
-          ground: h * 0.9,
-        }),
+        drawGuestFx(
+          g,
+          w,
+          h,
+          kind,
+          cur.g.name,
+          cur.g.text,
+          cur.t,
+          cur.dur,
+          colors,
+          { length: len * v.ppm, park: w / 2, ground: h * 0.9 },
+          1,
+          lang,
+        ),
       );
     } else {
       const y0 = v.main.y + H * (0.05 + 0.15 * idHash(id, 2));
       draw(x0, y0, bw, H * 0.7, (w, h) =>
-        drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors),
+        drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors, undefined, 1, lang),
       );
     }
     return;
@@ -127,6 +137,7 @@ function playFx(
         colors,
         undefined,
         seed + (v.role === 'main' ? 0 : 1 + v.idx),
+        lang,
       ),
     );
     return;
@@ -140,7 +151,7 @@ function playFx(
   const cx = wall.x + bw / 2 + (wall.w - bw) * (0.15 + 0.7 * idHash(id, 3 + k));
   const cy = wall.y + bh / 2 + (wall.h - bh) * (0.2 + 0.5 * idHash(id, 9 + k));
   draw(cx - bw / 2, cy - bh / 2, bw, bh, (w, h) =>
-    drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors, undefined, seed),
+    drawGuestFx(g, w, h, kind, cur.g.name, cur.g.text, cur.t, cur.dur, colors, undefined, seed, lang),
   );
 }
 

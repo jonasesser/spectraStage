@@ -839,6 +839,12 @@ export interface BrandTexts {
   logo: { img: CanvasImageSource; aspect: number } | null;
 }
 
+const MOOD_NAME_EN: Record<string, string> = {
+  gold: 'gold',
+  silver: 'silver',
+  warm: 'warm red',
+  blue: 'royal blue',
+};
 const MOOD_NAME: Record<string, string> = {
   gold: 'Gold',
   silver: 'Silber',
@@ -851,12 +857,13 @@ function weatherNote(g: CanvasRenderingContext2D, s: DrawState): void {
   const n = s.greetings?.weather().note;
   if (!n || n.age > 7 || n.age < 0) return;
   const a = smooth(0, 0.6, n.age) * (1 - smooth(6, 7, n.age));
+  const en = n.lang === 'en';
   const txt =
     n.kind === 'snowMore'
-      ? `❄️  ${n.name} wünscht sich mehr Schnee`
+      ? `❄️  ${n.name} ${en ? 'wishes for more snow' : 'wünscht sich mehr Schnee'}`
       : n.kind === 'snowLess'
-        ? `☀️  ${n.name} wünscht sich weniger Schnee`
-        : `✨  ${n.name} wünscht sich ${MOOD_NAME[n.value] ?? n.value}`;
+        ? `☀️  ${n.name} ${en ? 'wishes for less snow' : 'wünscht sich weniger Schnee'}`
+        : `✨  ${n.name} ${en ? 'wishes for' : 'wünscht sich'} ${(en ? MOOD_NAME_EN : MOOD_NAME)[n.value] ?? n.value}`;
   const u = Math.min(s.w, s.h);
   const px = u * 0.038;
   g.save();

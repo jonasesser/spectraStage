@@ -15,6 +15,8 @@ export const CARD_GOLD: CardColors = { main: '#e9c37a', hi: '#fff1d2', deep: '#a
 export interface CardGreeting {
   name: string;
   text: string;
+  /** The guest's language: English quotes for 'en'. */
+  lang?: 'de' | 'en';
 }
 
 export interface CardPhoto {
@@ -136,7 +138,7 @@ export function drawGreetingCard(
     let lines: string[] = [];
     for (let i = 0; i < 12; i++) {
       g.font = `italic 500 ${px}px ${SERIF}`;
-      lines = wrap(g, `„${text}“`, maxW);
+      lines = wrap(g, item.lang === 'en' ? `“${text}”` : `„${text}“`, maxW);
       if (lines.length * px * 1.18 <= room && lines.length <= 5) break;
       px *= 0.88;
     }

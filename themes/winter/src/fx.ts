@@ -150,6 +150,10 @@ export interface FxRoad {
   ground: number;
 }
 
+/** The language of the effect being drawn (set by drawGuestFx, read by its parts). */
+let fxLang: 'de' | 'en' = 'de';
+const defaultWish = () => (fxLang === 'en' ? 'Merry Christmas' : 'Frohe Weihnachten');
+
 let splatCanvas: HTMLCanvasElement | null = null;
 /** A reused canvas for the snowball splat. */
 function splatLayer(w: number, h: number): HTMLCanvasElement {
@@ -175,7 +179,9 @@ export function drawGuestFx(
   c: CardColors,
   road?: FxRoad,
   seed = 1,
+  lang: 'de' | 'en' = 'de',
 ): void {
+  fxLang = lang;
   const theme = effects.find((e) => e.id === kind);
   if (theme) {
     // the theme's own effect over the whole picture, the name and wish in the middle
@@ -436,7 +442,7 @@ export function drawGuestFx(
     const bh = u * 0.3;
     // drawn once into its own picture with a real rubber-stamp ink: a little uneven, grainy,
     // with tiny gaps where the ink did not take – then put onto the wall
-    const label = (wish || 'Frohe Weihnachten').toUpperCase();
+    const label = (wish || defaultWish()).toUpperCase();
     const sub = name ? `★ ${name.toUpperCase()} ★` : '★ ★ ★';
     const pad = u * 0.03;
     const img = stampImage(Math.round(bw + pad * 2), Math.round(bh + pad * 2), u, label, sub);
@@ -933,10 +939,15 @@ function drawDelivery(
   tg.addColorStop(0, c.hi);
   tg.addColorStop(1, c.main);
   g.fillStyle = tg;
-  g.fillText(wish || 'Frohe Weihnachten', midX, contY + H * 0.36, contW * 0.6);
+  g.fillText(wish || defaultWish(), midX, contY + H * 0.36, contW * 0.6);
   g.font = `italic 600 ${H * 0.15}px ${SERIF}`;
   g.fillStyle = rgba(c.hi, 0.95);
-  g.fillText(name ? `von ${name}` : 'an alle', midX, contY + H * 0.6, contW * 0.6);
+  g.fillText(
+    name ? `${fxLang === 'en' ? 'from' : 'von'} ${name}` : fxLang === 'en' ? 'to everyone' : 'an alle',
+    midX,
+    contY + H * 0.6,
+    contW * 0.6,
+  );
   g.font = `700 ${H * 0.065}px ${SANS}`;
   (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(H * 0.02).toFixed(1)}px`;
   g.fillStyle = rgba(c.main, 0.8);

@@ -560,6 +560,8 @@ export const GreetingSchema = z.object({
   whole: z.boolean().optional(),
   /** Instead of a greeting: a little effect with the sender's name (heart, firework …). */
   fx: z.enum(GUEST_FX_IDS).optional(),
+  /** The guest's page language: fixed wall words ("from", quotes) follow it. */
+  lang: z.enum(['de', 'en']).optional(),
   /** How long its turn lasts (ms), set together with the slot. */
   dur: z.number().optional(),
   /** When it is shown (show time, ms) – set when it gets its turn in the queue. */
@@ -728,6 +730,7 @@ export const SessionStateSchema = z.object({
           kind: z.enum(['snowMore', 'snowLess', 'mood']),
           value: z.string().max(20),
           at: z.number(),
+          lang: z.enum(['de', 'en']).optional(),
         })
         .optional(),
     })

@@ -184,7 +184,7 @@ export default function GuestPage({ code }: { code: string }) {
       if (mode === 'fx') {
         // the chosen effect from its start, again and again
         const t = ((performance.now() - fxStart) / 1000) % (FX_SEC + 0.6);
-        drawGuestFx(g, w, h, fx, name.trim(), wish.trim(), t, FX_SEC, CARD_GOLD);
+        drawGuestFx(g, w, h, fx, name.trim(), wish.trim(), t, FX_SEC, CARD_GOLD, undefined, 1, locale);
         raf = requestAnimationFrame(draw);
         return;
       }
@@ -197,7 +197,7 @@ export default function GuestPage({ code }: { code: string }) {
       drawGreetingCard(
         g,
         { x: w * 0.04, y: h * 0.05, w: w * 0.92, h: h * 0.9 },
-        { name, text },
+        { name, text, lang: locale },
         photo,
         CARD_GOLD,
         Math.min(t, 3),
@@ -207,7 +207,7 @@ export default function GuestPage({ code }: { code: string }) {
     };
     draw();
     return () => cancelAnimationFrame(raf);
-  }, [pic, whole, name, text, phase, mode, fx, wish, L]);
+  }, [pic, whole, name, text, phase, mode, fx, wish, L, locale]);
 
   const onFile = async (f: File) => {
     setError(null);
@@ -236,7 +236,7 @@ export default function GuestPage({ code }: { code: string }) {
     const r = await fetch(`/api/guest/${encodeURIComponent(code)}`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ name: name.trim(), ...extra }),
+      body: JSON.stringify({ name: name.trim(), lang: locale, ...extra }),
     }).catch(() => null);
     if (r?.ok) {
       const d = (await r.json().catch(() => ({}))) as { wait?: number | null };
@@ -267,6 +267,7 @@ export default function GuestPage({ code }: { code: string }) {
         name: name.trim(),
         text: text.trim(),
         consent: true,
+        lang: locale,
         ...(pic
           ? {
               photo: pic.jpeg,

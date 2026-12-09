@@ -250,6 +250,7 @@ export class Hub {
     sessionId: string,
     name: string,
     wish: { snow: 1 | -1 } | { mood: string },
+    lang?: 'de' | 'en',
   ): 'ok' | 'closed' | 'off' | 'busy' {
     const ls = this.live.get(sessionId) ?? this.load(sessionId);
     const gw = ls?.state.guestWall;
@@ -264,12 +265,18 @@ export class Hub {
       const cur = w.snow ? weatherSnow(w.snow, now) : 1;
       const to = Math.max(0.25, Math.min(1.8, cur + wish.snow * 0.35));
       nw.snow = { from: cur, to, at: now };
-      nw.note = { name, kind: wish.snow > 0 ? 'snowMore' : 'snowLess', value: to.toFixed(2), at: now };
+      nw.note = {
+        name,
+        kind: wish.snow > 0 ? 'snowMore' : 'snowLess',
+        value: to.toFixed(2),
+        at: now,
+        ...(lang === 'en' ? { lang } : {}),
+      };
     } else {
       // from where the colours are right now (half-way through a change: the nearer one)
       const from = w.mood ? (weatherK(w.mood.at, now) < 0.5 ? w.mood.from : w.mood.to) : '';
       nw.mood = { from, to: wish.mood, at: now };
-      nw.note = { name, kind: 'mood', value: wish.mood, at: now };
+      nw.note = { name, kind: 'mood', value: wish.mood, at: now, ...(lang === 'en' ? { lang } : {}) };
     }
     next.weather = nw;
     this.commit(ls, next, 'system', 'guest weather');

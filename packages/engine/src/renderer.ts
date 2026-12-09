@@ -864,7 +864,13 @@ export class StageRenderer {
         snow: w?.snow ? weatherSnow(w.snow, now) : 1,
         mood: w?.mood ? { from: w.mood.from, to: w.mood.to, k: weatherK(w.mood.at, now) } : null,
         note: w?.note
-          ? { name: w.note.name, kind: w.note.kind, value: w.note.value, age: (now - w.note.at) / 1000 }
+          ? {
+              name: w.note.name,
+              kind: w.note.kind,
+              value: w.note.value,
+              age: (now - w.note.at) / 1000,
+              ...(w.note.lang ? { lang: w.note.lang } : {}),
+            }
           : null,
       };
     },
