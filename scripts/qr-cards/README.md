@@ -9,3 +9,10 @@ in the winter theme's look (night blue and gold, Cormorant Garamond + Montserrat
 
 Writes a dark (night blue) and a light (cream, toner-saving) PDF. VARIANTS=dark limits it to one.
 Print at 100 % ("actual size"), not "fit to page", so the crop marks stay on the paper.
+
+## Modern styles
+
+`MODERN=verlauf,blau,gold,hell` (default: all four) also writes `QR-Karten-modern-<style>-A4.pdf`: round dots,
+rounded finder eyes, a colour gradient across the code and an emblem in the middle (error correction H,
+version 4, 25 mm). `LOGO=path/to/logo.svg|png` puts a logo into the middle instead of the gold star;
+the gradient colours are in `STYLES` in build.mjs.
