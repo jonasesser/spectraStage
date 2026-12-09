@@ -6,6 +6,7 @@
 import type { CardColors } from './card.ts';
 import { createRng, GUEST_FX_IDS, type GuestFxId } from '@spectrastage/shared';
 import { effects } from './effects.ts';
+import { fitFont } from './kit.ts';
 
 export const GUEST_FX = GUEST_FX_IDS;
 export type GuestFx = GuestFxId;
@@ -102,6 +103,7 @@ export const FX_WISHES = [
   'Schöne Feiertage',
   'Guten Rutsch',
   'Danke für dieses Jahr',
+  'Prost!',
   'Auf ein starkes 2027!',
   'Merry Christmas',
 ] as const;
@@ -233,49 +235,85 @@ export function drawGuestFx(
       g.fill();
     } else {
       const it = t - 1.4;
-      const R = u * 0.17 * easeOut(it / 0.25);
+      // the splat: grows in a flash, spiky like the original, now with a soft shading, a cool
+      // rim and a faint shadow so it sits on the wall instead of being a flat white shape
+      const R = u * 0.22 * easeOut(it / 0.25);
       const a = out;
       const cx = w / 2;
-      const cy = h * 0.4;
-      // a soft splat of snow with rounded lobes (no hard spikes), a cool glow behind it
-      glow(g, cx, cy, R * 2.2, '#cfe0ff', 0.25 * a);
-      const N = 14;
-      const pts: [number, number][] = [];
-      for (let i = 0; i < N; i++) {
-        const ang = (i / N) * Math.PI * 2;
-        const rr = R * (0.78 + 0.3 * hash(i + 17));
-        pts.push([cx + Math.cos(ang) * rr, cy + Math.sin(ang) * rr]);
-      }
-      const sg = g.createRadialGradient(cx - R * 0.25, cy - R * 0.3, R * 0.1, cx, cy, R * 1.1);
-      sg.addColorStop(0, `rgba(255,255,255,${0.95 * a})`);
-      sg.addColorStop(1, `rgba(214,226,248,${0.85 * a})`);
-      g.fillStyle = sg;
-      g.beginPath();
-      for (let i = 0; i < N; i++) {
-        const [x0, y0] = pts[i]!;
-        const [x1, y1] = pts[(i + 1) % N]!;
-        const mx = (x0 + x1) / 2;
-        const my = (y0 + y1) / 2;
-        if (i === 0) g.moveTo(mx, my);
-        const [x2, y2] = pts[(i + 1) % N]!;
-        const [x3, y3] = pts[(i + 2) % N]!;
-        g.quadraticCurveTo(x2, y2, (x2 + x3) / 2, (y2 + y3) / 2);
-      }
-      g.closePath();
-      g.fill();
-      // a few crumbs fly off and fade
-      for (let i = 0; i < 10; i++) {
-        const ang = hash(i + 40) * Math.PI * 2;
-        const d = R * (1.15 + hash(i + 60) * 0.6) * easeOut(it / 0.5);
-        const ca = a * clamp01(1 - it / 2.5);
-        if (ca <= 0) continue;
-        g.fillStyle = `rgba(244,247,255,${ca})`;
+      const cy = h * 0.42;
+      const N = 26;
+      const shape = (dx: number, dy: number, k: number) => {
         g.beginPath();
-        g.arc(cx + Math.cos(ang) * d, cy + Math.sin(ang) * d + it * it * u * 0.02, u * 0.007, 0, Math.PI * 2);
+        for (let i = 0; i < N; i++) {
+          const ang = (i / N) * Math.PI * 2;
+          // long and short lobes in turn, like the original splash
+          const rr = R * k * (i % 2 ? 0.66 + 0.22 * hash(i + 31) : 0.86 + 0.32 * hash(i + 17));
+          const x = cx + dx + Math.cos(ang) * rr;
+          const y = cy + dy + Math.sin(ang) * rr;
+          if (i) g.lineTo(x, y);
+          else g.moveTo(x, y);
+        }
+        g.closePath();
+      };
+      glow(g, cx, cy, R * 2, '#cfe0ff', 0.18 * a);
+      g.fillStyle = `rgba(10,20,45,${0.35 * a})`;
+      shape(u * 0.006, u * 0.01, 1.02);
+      g.fill();
+      const sg = g.createRadialGradient(cx - R * 0.3, cy - R * 0.35, R * 0.05, cx, cy, R * 1.15);
+      sg.addColorStop(0, `rgba(255,255,255,${0.97 * a})`);
+      sg.addColorStop(0.6, `rgba(238,243,252,${0.95 * a})`);
+      sg.addColorStop(1, `rgba(196,212,240,${0.92 * a})`);
+      g.fillStyle = sg;
+      shape(0, 0, 1);
+      g.fill();
+      g.strokeStyle = `rgba(180,205,245,${0.5 * a})`;
+      g.lineWidth = Math.max(1, u * 0.002);
+      g.stroke();
+      // little sparkles of ice in the snow
+      for (let i = 0; i < 14; i++) {
+        const ang = hash(i + 80) * Math.PI * 2;
+        const d = R * 0.75 * Math.sqrt(hash(i + 90));
+        const tw = 0.5 + 0.5 * Math.sin(t * 6 + i * 1.7);
+        g.fillStyle = `rgba(255,255,255,${a * tw})`;
+        g.beginPath();
+        g.arc(cx + Math.cos(ang) * d, cy + Math.sin(ang) * d, u * 0.0025, 0, Math.PI * 2);
         g.fill();
       }
-      sparks(g, cx, cy, u * 0.4, (it - 0.05) / 1.2, [c.hi, '#ffffff', c.main], 3, 24);
-      signature(g, w, h * 0.78, u * 0.85, name, wish, easeOut((it - 0.3) / 0.6) * out, c);
+      // crumbs sliding down the wall (as before), with a soft edge
+      for (let i = 0; i < 16; i++) {
+        const ang = hash(i + 40) * Math.PI * 2;
+        const d = R * (1.1 + hash(i + 60) * 0.9) * easeOut(it / 0.4);
+        const x = cx + Math.cos(ang) * d;
+        const y = cy + Math.sin(ang) * d + it * it * u * 0.03 * hash(i);
+        const r = u * (0.007 + 0.006 * hash(i + 70));
+        const cg = g.createRadialGradient(x - r * 0.3, y - r * 0.3, 0, x, y, r);
+        cg.addColorStop(0, `rgba(255,255,255,${a})`);
+        cg.addColorStop(1, `rgba(214,226,248,${0.85 * a})`);
+        g.fillStyle = cg;
+        g.beginPath();
+        g.arc(x, y, r, 0, Math.PI * 2);
+        g.fill();
+      }
+      // the name written into the snow: elegant serif, deep winter blue, pressed in (a light
+      // edge below, a darker one above), always fitting inside the splat
+      const label = name || wish;
+      if (label) {
+        const ta = a * easeOut((it - 0.2) / 0.4);
+        const px = fitFont(g, label, (q) => `italic 600 ${q}px ${SERIF}`, u * 0.075, R * 1.35);
+        g.font = `italic 600 ${px}px ${SERIF}`;
+        g.textAlign = 'center';
+        g.textBaseline = 'middle';
+        g.fillStyle = `rgba(255,255,255,${0.9 * ta})`;
+        g.fillText(label, cx, cy + px * 0.05);
+        g.fillStyle = `rgba(20,42,88,${ta})`;
+        g.fillText(label, cx, cy);
+        if (name && wish) {
+          const sp = fitFont(g, wish.toUpperCase(), (q) => `600 ${q}px ${SANS}`, u * 0.024, R * 1.3);
+          g.font = `600 ${sp}px ${SANS}`;
+          g.fillStyle = `rgba(52,78,128,${0.9 * ta})`;
+          g.fillText(wish.toUpperCase(), cx, cy + px * 0.85);
+        }
+      }
     }
   } else if (kind === 'stamp') {
     // a rubber stamp thumps onto the wall: the wish with the name
@@ -289,23 +327,14 @@ export function drawGuestFx(
     g.scale(sc, sc);
     const bw = u * 0.62;
     const bh = u * 0.3;
-    g.globalAlpha = a;
-    g.strokeStyle = RED;
-    g.lineWidth = u * 0.012;
-    g.beginPath();
-    g.roundRect(-bw / 2, -bh / 2, bw, bh, u * 0.02);
-    g.stroke();
-    g.lineWidth = u * 0.004;
-    g.beginPath();
-    g.roundRect(-bw / 2 + u * 0.014, -bh / 2 + u * 0.014, bw - u * 0.028, bh - u * 0.028, u * 0.014);
-    g.stroke();
-    g.fillStyle = RED;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.font = `800 ${u * 0.052}px ${SANS}`;
-    g.fillText((wish || 'Frohe Weihnachten').toUpperCase(), 0, -bh * 0.17, bw * 0.9);
-    g.font = `600 ${u * 0.04}px ${SANS}`;
-    g.fillText(name ? `★ ${name.toUpperCase()} ★` : '★ ★ ★', 0, bh * 0.2, bw * 0.9);
+    // drawn once into its own picture with a real rubber-stamp ink: a little uneven, grainy,
+    // with tiny gaps where the ink did not take – then put onto the wall
+    const label = (wish || 'Frohe Weihnachten').toUpperCase();
+    const sub = name ? `★ ${name.toUpperCase()} ★` : '★ ★ ★';
+    const pad = u * 0.03;
+    const img = stampImage(Math.round(bw + pad * 2), Math.round(bh + pad * 2), u, label, sub);
+    g.globalAlpha = a * 0.95;
+    g.drawImage(img, -bw / 2 - pad, -bh / 2 - pad, bw + pad * 2, bh + pad * 2);
     g.globalAlpha = 1;
     g.restore();
     // a puff of glitter when it lands
@@ -314,6 +343,69 @@ export function drawGuestFx(
     drawDelivery(g, w, h, u, name, wish, t, dur, c, road);
   }
   g.restore();
+}
+
+/** The stamp's picture (cached per size and text): ink with grain and small gaps. */
+const stampCache = new Map<string, HTMLCanvasElement>();
+function stampImage(W: number, H: number, u: number, label: string, sub: string): HTMLCanvasElement {
+  const key = `${W}x${H}|${label}|${sub}`;
+  const hit = stampCache.get(key);
+  if (hit) return hit;
+  if (stampCache.size > 24) stampCache.clear();
+  const cv = document.createElement('canvas');
+  cv.width = Math.max(2, W);
+  cv.height = Math.max(2, H);
+  const g = cv.getContext('2d')!;
+  const pad = u * 0.03;
+  const bw = W - pad * 2;
+  const bh = H - pad * 2;
+  g.translate(W / 2, H / 2);
+  g.strokeStyle = RED;
+  g.fillStyle = RED;
+  g.lineWidth = u * 0.012;
+  g.beginPath();
+  g.roundRect(-bw / 2, -bh / 2, bw, bh, u * 0.02);
+  g.stroke();
+  g.lineWidth = u * 0.004;
+  g.beginPath();
+  g.roundRect(-bw / 2 + u * 0.014, -bh / 2 + u * 0.014, bw - u * 0.028, bh - u * 0.028, u * 0.014);
+  g.stroke();
+  // a thin rule between the two lines, like on a real company stamp
+  g.lineWidth = u * 0.003;
+  g.beginPath();
+  g.moveTo(-bw * 0.3, bh * 0.02);
+  g.lineTo(bw * 0.3, bh * 0.02);
+  g.stroke();
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(u * 0.004).toFixed(1)}px`;
+  g.font = `800 ${u * 0.052}px ${SANS}`;
+  g.fillText(label, 0, -bh * 0.17, bw * 0.86);
+  (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(u * 0.006).toFixed(1)}px`;
+  g.font = `600 ${u * 0.038}px ${SANS}`;
+  g.fillText(sub, 0, bh * 0.22, bw * 0.86);
+  // the ink: fine grain and a few gaps (deterministic, so every wall shows the same)
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.globalCompositeOperation = 'destination-out';
+  const n = Math.round((W * H) / 90);
+  for (let i = 0; i < n; i++) {
+    const x = hash(i * 3 + 1) * W;
+    const y = hash(i * 3 + 2) * H;
+    const r = 0.4 + hash(i * 3 + 3) * (i % 9 ? 0.9 : 2.6);
+    g.globalAlpha = 0.35 + 0.5 * hash(i + 7777);
+    g.beginPath();
+    g.arc(x, y, r, 0, Math.PI * 2);
+    g.fill();
+  }
+  // lighter where the stamp was pressed less (one corner)
+  const fade = g.createLinearGradient(0, 0, W, H);
+  fade.addColorStop(0, 'rgba(0,0,0,0.28)');
+  fade.addColorStop(0.45, 'rgba(0,0,0,0)');
+  g.globalAlpha = 1;
+  g.fillStyle = fade;
+  g.fillRect(0, 0, W, H);
+  stampCache.set(key, cv);
+  return cv;
 }
 
 // ---------------------------------------------------------------------------
