@@ -32,6 +32,17 @@ const SNOW: ParamDef = {
   step: 0.1,
   default: 1,
 };
+const FLAKES: ParamDef = {
+  key: 'flakes',
+  label: L('Snow looks like', 'Schnee als'),
+  type: 'select',
+  options: [
+    { value: 'crystal', label: L('Snowflakes', 'Schneeflocken') },
+    { value: 'star', label: L('Little stars', 'Sternchen') },
+    { value: 'soft', label: L('Soft dots', 'Weiche Punkte') },
+  ],
+  default: 'crystal',
+};
 const WIND: ParamDef = {
   key: 'wind',
   label: L('Wind', 'Wind'),
@@ -82,7 +93,7 @@ const TEXTS: ParamDef[] = [
     default: 'show',
   },
 ];
-const base = [MOOD, SPEED, SNOW, WIND, GLOW];
+const base = [MOOD, SPEED, SNOW, FLAKES, WIND, GLOW];
 
 function world(
   id: string,
@@ -267,23 +278,12 @@ export const winterManifest: ThemeManifest = {
       'greetingWall',
       ['Guest greetings', 'Gäste-Grüße'],
       [
-        'The greetings of your guests (QR code / link in Settings) in turn, new ones first.',
-        'Die Grüße eurer Gäste (QR-Code / Link in den Einstellungen) im Wechsel, neue zuerst.',
+        'The greetings of your guests in turn, new ones first (link in Settings).',
+        'Die Grüße eurer Gäste im Wechsel, neue zuerst (Link in den Einstellungen).',
       ],
       '💬',
       ['#05040a', '#ffe9be'],
-      [
-        {
-          key: 'lang',
-          label: L('Invitation in', 'Einladung auf'),
-          type: 'select',
-          options: [
-            { value: 'de', label: L('German', 'Deutsch') },
-            { value: 'en', label: L('English', 'Englisch') },
-          ],
-          default: 'de',
-        },
-      ],
+      [],
     ),
     across(
       'cometAcross',

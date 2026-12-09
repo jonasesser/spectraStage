@@ -427,6 +427,8 @@ export interface SnowOpts {
   alpha?: number;
   /** Include the big blurred flakes close to the eye. */
   near?: boolean;
+  /** Look of the flakes: soft dots, ice crystals or little stars. */
+  style?: 'soft' | 'crystal' | 'star';
 }
 
 /** Falling snow on walls, settling flakes on the floor, flakes coming down from the ceiling. */
@@ -463,8 +465,28 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
       const px = v.X(x);
       const py = v.Y(yy);
       const rad = Math.max(0.8, f.r * v.ppm);
-      if (f.layer === 2) blit(g, 'bokeh', o.color, px, py, rad, 0.22 * alpha * fade);
-      else if (f.crystal && rad > 3)
+      const style = o.style ?? 'crystal';
+      if (f.layer === 2) {
+        // close to the eye: out of focus – or a big crystal / star turning slowly
+        if (style === 'soft') blit(g, 'bokeh', o.color, px, py, rad, 0.22 * alpha * fade);
+        else
+          blit(
+            g,
+            style === 'star' ? 'star' : 'flake',
+            o.color,
+            px,
+            py,
+            rad * 1.5,
+            0.55 * alpha * fade,
+            t * 0.25 + f.ph,
+          );
+      } else if (f.layer === 1 && style !== 'soft') {
+        const r = Math.max(4, rad * 2.6);
+        if (style === 'star') {
+          const tw = 0.6 + 0.4 * Math.sin(t * 3 + f.ph * 5);
+          blit(g, 'star', o.color, px, py, r * 1.3, 0.9 * tw * alpha * fade, f.ph);
+        } else blit(g, 'flake', o.color, px, py, r, 0.9 * alpha * fade, t * 0.4 + f.ph);
+      } else if (f.crystal && rad > 3)
         blit(g, 'flake', o.color, px, py, rad * 1.6, 0.8 * alpha * fade, t * 0.3 + f.ph);
       else blit(g, 'dot', o.color, px, py, rad * 1.5, (f.layer ? 0.85 : 0.5) * alpha * fade);
     }
@@ -493,7 +515,18 @@ function groundSnow(
     const land = smooth(0, 0.25, p);
     const a = land * (1 - smooth(0.6, 1, p));
     const rad = v.ppm * (0.012 + hh(4) * 0.012) * (1 + (1 - land) * 1.6);
-    blit(g, 'dot', o.color, v.X(x), v.Y(y), rad * 1.5, a * 0.75 * (o.alpha ?? 1));
+    const st = o.style ?? 'crystal';
+    const kind = st === 'soft' || hh(5) < 0.5 ? 'dot' : st === 'star' ? 'star' : 'flake';
+    blit(
+      g,
+      kind,
+      o.color,
+      v.X(x),
+      v.Y(y),
+      rad * (kind === 'dot' ? 1.5 : 2.6),
+      a * 0.75 * (o.alpha ?? 1),
+      hh(6) * 6,
+    );
   }
 }
 
@@ -522,13 +555,30 @@ function ceilingSnow(
     const y = sy + (sy - cy) * grow * 0.5;
     const rad = v.ppm * (0.008 + grow * 0.05);
     const a = smooth(0, 0.2, p) * (1 - smooth(0.75, 1, p));
-    blit(g, grow > 0.6 ? 'bokeh' : 'dot', o.color, v.X(x), v.Y(y), rad * 1.4, a * 0.7 * (o.alpha ?? 1));
+    const st = o.style ?? 'crystal';
+    const kind = st === 'soft' ? (grow > 0.6 ? 'bokeh' : 'dot') : st === 'star' ? 'star' : 'flake';
+    blit(
+      g,
+      kind,
+      o.color,
+      v.X(x),
+      v.Y(y),
+      rad * (kind === 'dot' || kind === 'bokeh' ? 1.4 : 2),
+      a * 0.7 * (o.alpha ?? 1),
+      hh(6) * 6 + t * 0.3,
+    );
   }
 }
 
 /** The snow options from the common scene params. */
 export function snowOf(s: DrawState, m: Mood, scale = 1): SnowOpts {
-  return { amount: num(s, 'snow', 1) * scale, wind: num(s, 'wind', 0.15), color: m.snow };
+  const st = str(s, 'flakes', 'crystal');
+  return {
+    amount: num(s, 'snow', 1) * scale,
+    wind: num(s, 'wind', 0.15),
+    color: m.snow,
+    style: st === 'soft' || st === 'star' ? st : 'crystal',
+  };
 }
 
 // ---------------------------------------------------------------------------

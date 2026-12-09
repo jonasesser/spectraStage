@@ -81,8 +81,6 @@ export interface SceneGreetings {
   slotMs(): number;
   /** The photo once loaded – the people cut out when possible (null: none / loading). */
   photo(id: string): { img: CanvasImageSource; aspect: number; cut: boolean } | null;
-  /** The QR code to the guest page (null: off / closed). */
-  qr(): { size: number; dark(x: number, y: number): boolean } | null;
 }
 
 /** Private branding of the show (never part of a theme). Empty strings when not set. */

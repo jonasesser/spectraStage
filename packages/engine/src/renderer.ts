@@ -851,7 +851,6 @@ export class StageRenderer {
   }
 
   private greetingPhoto: GreetingPhotoFn | null = null;
-  private guestQr: (() => { size: number; dark(x: number, y: number): boolean } | null) | null = null;
   /** The guests' greetings for scenes (state + photo loader). */
   private readonly greetings: SceneGreetings = {
     list: () => (this.state?.greetings ?? []).filter((g) => !g.hidden),
@@ -862,15 +861,10 @@ export class StageRenderer {
       const p = this.greetingPhoto?.(id, !!g.cut, !g.whole) ?? null;
       return p ? { img: p.img, cut: p.cut, aspect: p.aspect ?? g.aspect ?? 1 } : null;
     },
-    qr: () => (this.state?.guestWall?.open && this.state.guestWall.qr ? (this.guestQr?.() ?? null) : null),
   };
   /** Loader of greeting photos (`cut`: a cut-out version exists on the server). */
   setGreetingPhotos(fn: GreetingPhotoFn | null): void {
     this.greetingPhoto = fn;
-  }
-  /** QR code of the guest link (computed by the app). */
-  setGuestQr(fn: (() => { size: number; dark(x: number, y: number): boolean } | null) | null): void {
-    this.guestQr = fn;
   }
   /** Loader of the branding logo (a picture once loaded, null while loading). */
   setBrandLogo(fn: ((id: string) => CanvasImageSource | null) | null): void {

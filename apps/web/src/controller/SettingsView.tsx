@@ -853,8 +853,8 @@ function GuestWall({ L }: { L: Tr }) {
       </div>
       <label>
         {L(
-          'Own short link (optional – used for the QR code on the wall)',
-          'Eigener Kurzlink (optional – für den QR-Code an der Wand)',
+          'Own short link (optional – the QR code below then uses it)',
+          'Eigener Kurzlink (optional – der QR-Code unten nutzt ihn dann)',
         )}
         <input
           value={short}
@@ -870,21 +870,14 @@ function GuestWall({ L }: { L: Tr }) {
         <div className="row" style={{ alignItems: 'center' }}>
           <img src={qr} alt="QR" style={{ width: 120, height: 120, background: '#fff', borderRadius: 6 }} />
           <span className="muted small">
-            {L('QR code to', 'QR-Code auf')} {qrTarget(gw)}
+            {L(
+              'QR code to print (never shown on the wall):',
+              'QR-Code zum Ausdrucken (erscheint nie an der Wand):',
+            )}{' '}
+            {qrTarget(gw)}
           </span>
         </div>
       )}
-      <label className="check">
-        <input
-          type="checkbox"
-          checked={gw.qr}
-          onChange={(e) => store.send({ t: 'guest.setup', qr: e.target.checked })}
-        />
-        {L(
-          'Show the QR code on the wall (scene “Guest greetings”)',
-          'QR-Code an der Wand zeigen (Szene „Gäste-Grüße“)',
-        )}
-      </label>
       <Slider
         label={L('Each greeting shows for', 'Jeder Gruß wird gezeigt für')}
         value={gw.sec}

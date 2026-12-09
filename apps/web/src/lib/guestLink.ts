@@ -14,21 +14,6 @@ export function qrTarget(gw: NonNullable<SessionState['guestWall']>): string {
   return gw.qrUrl || guestUrl(gw.code);
 }
 
-const cache = new Map<string, { size: number; dark(x: number, y: number): boolean }>();
-
-/** QR modules of a text (cached). */
-export function qrMatrix(text: string): { size: number; dark(x: number, y: number): boolean } {
-  let m = cache.get(text);
-  if (!m) {
-    const q = QRCode.create(text, { errorCorrectionLevel: 'M' });
-    const size = q.modules.size;
-    const data = q.modules.data;
-    m = { size, dark: (x, y) => !!data[y * size + x] };
-    cache.set(text, m);
-  }
-  return m;
-}
-
 /** QR code as an SVG data URL (controller: to show and print). */
 export function qrSvg(text: string): Promise<string> {
   return QRCode.toString(text, { type: 'svg', errorCorrectionLevel: 'M', margin: 2 }).then(

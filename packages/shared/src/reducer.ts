@@ -698,7 +698,7 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
         open: true,
         sec: 12,
         where: 'main' as const,
-        qr: true,
+        qr: false,
       };
       if (cmd.open !== undefined) gw.open = cmd.open;
       if (cmd.sec !== undefined) gw.sec = cmd.sec;

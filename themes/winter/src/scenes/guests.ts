@@ -7,22 +7,7 @@
 import type { DrawState, SceneGreeting, SceneModule } from '@spectrastage/engine';
 import { canvasScene } from '@spectrastage/engine';
 import { drawGreetingCard } from '../card.ts';
-import {
-  background,
-  blit,
-  fitFont,
-  mood,
-  rgba,
-  SANS,
-  SERIF,
-  snow,
-  snowOf,
-  speedOf,
-  stars,
-  str,
-  view,
-  type Mood,
-} from '../kit.ts';
+import { background, mood, snow, snowOf, speedOf, stars, view, type Mood } from '../kit.ts';
 import { bokehLayer } from './landscape.ts';
 import { ceilingPart, floorPart } from './parts.ts';
 
@@ -76,43 +61,6 @@ export const greetingPop: SceneModule = canvasScene('greetingPop', (g, s, f) => 
   card(g, s, { x: (s.w - bw) / 2, y: (s.h - bh) / 2, w: bw, h: bh }, cur.g, m, cur.t, cur.dur);
 });
 
-/** QR code with a short line, in a light box (dark modules on a light ground scan best). */
-function qrBox(
-  g: CanvasRenderingContext2D,
-  s: DrawState,
-  x: number,
-  y: number,
-  size: number,
-  m: Mood,
-  caption: string,
-): void {
-  const q = s.greetings?.qr();
-  if (!q) return;
-  const pad = size * 0.08;
-  blit(g, 'glow', m.main, x + size / 2, y + size / 2, size * 0.9, 0.45);
-  g.fillStyle = 'rgba(255,255,255,0.92)';
-  g.fillRect(x - pad, y - pad, size + pad * 2, size + pad * 2);
-  const k = size / q.size;
-  g.fillStyle = '#000';
-  for (let yy = 0; yy < q.size; yy++)
-    for (let xx = 0; xx < q.size; xx++)
-      if (q.dark(xx, yy)) g.fillRect(x + xx * k, y + yy * k, Math.ceil(k), Math.ceil(k));
-  g.strokeStyle = rgba(m.main, 0.9);
-  g.lineWidth = Math.max(1.5, size * 0.012);
-  g.strokeRect(x - pad * 1.6, y - pad * 1.6, size + pad * 3.2, size + pad * 3.2);
-  const px = fitFont(g, caption, (p) => `600 ${p}px ${SANS}`, size * 0.11, size * 1.6);
-  g.font = `600 ${px}px ${SANS}`;
-  g.textAlign = 'center';
-  g.textBaseline = 'top';
-  g.fillStyle = rgba(m.hi, 0.95);
-  g.fillText(caption, x + size / 2, y + size + pad * 2.6);
-}
-
-const CAPTION: Record<string, [string, string]> = {
-  de: ['Schick deinen Weihnachtsgruß!', 'Scannen & grüßen'],
-  en: ['Send your Christmas greeting!', 'Scan & say hello'],
-};
-
 export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) => {
   const v = view(s);
   const m = mood(s);
@@ -125,22 +73,8 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
   snow(g, s, v, t, { ...snowOf(s, m, 0.5), near: false });
   const list = s.greetings?.list() ?? [];
   const L = s.greetings?.slotMs() ?? 12000;
-  const cap = CAPTION[str(s, 'lang', 'de')] ?? CAPTION.de!;
-  const u = Math.min(s.w, s.h);
-  if (!list.length) {
-    if (v.role !== 'main') return;
-    // nothing yet: the invitation
-    const title = cap[0];
-    const tp = fitFont(g, title, (p) => `italic 500 ${p}px ${SERIF}`, u * 0.09, s.w * 0.85);
-    g.font = `italic 500 ${tp}px ${SERIF}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillStyle = rgba(m.main, 0.95);
-    g.fillText(title, s.w / 2, s.h * 0.2);
-    const q = u * 0.36;
-    qrBox(g, s, s.w / 2 - q / 2, s.h * 0.32, q, m, cap[1]);
-    return;
-  }
+  // nothing yet: just the winter night
+  if (!list.length) return;
   // the one whose turn it is (new ones first), else all of them in turn
   const cur = current(s, f.showTime);
   const slotT = Math.floor(f.showTime / L);
@@ -150,12 +84,8 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
     v.role === 'main' && cur ? cur.g : list[(((slotT + off * 3) % list.length) + list.length) % list.length]!;
   const lt = v.role === 'main' && cur ? cur.t : (f.showTime - slotT * L) / 1000;
   const dur = L / 1000;
-  const hasQr = v.role === 'main' && !!s.greetings?.qr();
-  const bw = Math.min(s.w * (hasQr ? 0.7 : 0.86), u * 1.1);
+  const u = Math.min(s.w, s.h);
+  const bw = Math.min(s.w * 0.86, u * 1.1);
   const bh = Math.min(s.h * 0.86, u * 0.95);
-  card(g, s, { x: hasQr ? s.w * 0.06 : (s.w - bw) / 2, y: (s.h - bh) / 2, w: bw, h: bh }, it, m, lt, dur);
-  if (hasQr) {
-    const q = Math.min(u * 0.2, s.w * 0.18);
-    qrBox(g, s, s.w - q - s.w * 0.06, s.h - q - s.h * 0.16, q, m, cap[1]);
-  }
+  card(g, s, { x: (s.w - bw) / 2, y: (s.h - bh) / 2, w: bw, h: bh }, it, m, lt, dur);
 });
