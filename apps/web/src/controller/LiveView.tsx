@@ -16,7 +16,7 @@ import { useT, type Tr } from '../lib/i18n.tsx';
 import { useShow, useStore } from './store.ts';
 import { StageMap } from './StageMap.tsx';
 import { StagePreview } from './Preview.tsx';
-import { BoostPanel, LookPanel, SchedulePanel } from './AutoPanels.tsx';
+import { BoostPanel, DiscoPanel, LookPanel, SchedulePanel } from './AutoPanels.tsx';
 import { storage } from '../lib/storage.ts';
 import { SelectionCtx, Slider, SurfacePicker, useSelection } from './ui.tsx';
 
@@ -156,6 +156,7 @@ export function LiveView() {
       </section>
 
       {theme.id === 'winter' && <NamedFx L={L} />}
+      {theme.id === 'winter' && <DiscoPanel state={state} L={L} />}
 
       <CreaturesPanel state={state} themeId={theme.id} L={L} />
 
