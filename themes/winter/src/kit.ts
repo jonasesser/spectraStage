@@ -842,7 +842,7 @@ export interface BrandTexts {
 const MOOD_NAME: Record<string, string> = {
   gold: 'Gold',
   silver: 'Silber',
-  warm: 'Warmweiß',
+  warm: 'warmes Rot',
   blue: 'Königsblau',
 };
 
@@ -856,7 +856,7 @@ function weatherNote(g: CanvasRenderingContext2D, s: DrawState): void {
       ? `❄️  ${n.name} wünscht sich mehr Schnee`
       : n.kind === 'snowLess'
         ? `☀️  ${n.name} wünscht sich weniger Schnee`
-        : `🎨  ${n.name} taucht den Abend in ${MOOD_NAME[n.value] ?? n.value}`;
+        : `✨  ${n.name} wünscht sich ${MOOD_NAME[n.value] ?? n.value}`;
   const u = Math.min(s.w, s.h);
   const px = u * 0.038;
   g.save();
