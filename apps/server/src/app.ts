@@ -105,14 +105,17 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
   await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
 
   // Security headers for every response.
-  app.addHook('onSend', async (_req, reply, payload) => {
+  // the guest page alone may be framed by the sites set in GUEST_FRAME_ANCESTORS
+  const guestFrame = config.guestFrameAncestors.length ? config.guestFrameAncestors.join(' ') : null;
+  app.addHook('onSend', async (req, reply, payload) => {
+    const framable = !!guestFrame && /^\/g\/[^/?#]+\/?(\?|$)/.test(req.url);
     reply.header('X-Content-Type-Options', 'nosniff');
     reply.header('Referrer-Policy', 'no-referrer');
-    reply.header('X-Frame-Options', 'DENY');
+    if (!framable) reply.header('X-Frame-Options', 'DENY');
     reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; connect-src 'self' ws: wss: data: blob: https://generativelanguage.googleapis.com https://api.openai.com; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; frame-ancestors 'none'; base-uri 'none'",
+      `default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; connect-src 'self' ws: wss: data: blob: https://generativelanguage.googleapis.com https://api.openai.com; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; frame-ancestors ${framable ? guestFrame : "'none'"}; base-uri 'none'`,
     );
     return payload;
   });

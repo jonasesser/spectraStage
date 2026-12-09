@@ -19,6 +19,7 @@ pub/sub and state store).
 | `MAX_DEVICES_PER_SESSION` | `16` | Projector PCs per show |
 | `PAIRING_CODE_TTL_MINUTES` | `15` | Validity of a pairing code |
 | `LOG_LEVEL` | `info` | pino log level; tokens and auth headers are never logged |
+| `GUEST_FRAME_ANCESTORS` | *(empty)* | Sites (https origins, comma separated) that may show the guest page `/g/…` in a frame – e.g. a forwarding with masking on your own domain. Only the guest page; everything else is never framable. |
 
 ## Easypanel + Cloudflare (recommended for this project)
 

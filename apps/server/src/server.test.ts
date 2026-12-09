@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import WebSocket from 'ws';
 import { catalog } from '@spectrastage/catalog/manifests';
 import { PROTOCOL_VERSION, type Command, type ServerMessage, type SessionState } from '@spectrastage/shared';
-import { loadConfig } from './config.ts';
+import { loadConfig, origins } from './config.ts';
 import { buildApp, type AppContext } from './app.ts';
 
 let dir: string;
@@ -493,6 +493,21 @@ describe('private themes & branding', () => {
     });
     expect(gone.status).toBe(404);
     owner.close();
+  });
+});
+
+describe('guest page in a frame', () => {
+  it('lets only the configured sites frame the guest page, nothing else', async () => {
+    await ctx.close();
+    await start({ guestFrameAncestors: origins('https://party.example.com, http://bad.example, nonsense') });
+    const g = await fetch(`http://${base}/g/abcdefgh`);
+    expect(g.headers.get('x-frame-options')).toBeNull();
+    expect(g.headers.get('content-security-policy')).toContain('frame-ancestors https://party.example.com;');
+    const c = await fetch(`http://${base}/c`);
+    expect(c.headers.get('x-frame-options')).toBe('DENY');
+    expect(c.headers.get('content-security-policy')).toContain("frame-ancestors 'none'");
+    const deeper = await fetch(`http://${base}/g/abc/x`);
+    expect(deeper.headers.get('x-frame-options')).toBe('DENY');
   });
 });
 
