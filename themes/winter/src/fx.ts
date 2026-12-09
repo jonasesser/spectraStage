@@ -105,6 +105,16 @@ export const FX_WISHES = [
   'Prost!',
 ] as const;
 export const FX_WISH_MAX = 40;
+/** Ready-made greetings for the greeting wall: a tap fills the text, the guest may change it. */
+export const GREETING_PRESETS = [
+  'Frohe Weihnachten euch allen und ein gesundes, erfolgreiches neues Jahr!',
+  'Danke für die tolle Zusammenarbeit in diesem Jahr – auf ein starkes nächstes!',
+  'Schöne Feiertage, erholt euch gut und kommt gesund ins neue Jahr!',
+  'Danke an das beste Team – ihr seid großartig!',
+  'Frohes Fest und einen guten Rutsch!',
+  'Merry Christmas and a happy New Year to the whole team!',
+  'Thank you for a great year together – cheers to the next one!',
+] as const;
 
 /**
  * Where the lorry drives in a wider picture (the band over several walls): its length, where it

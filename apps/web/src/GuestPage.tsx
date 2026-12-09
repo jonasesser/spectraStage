@@ -12,6 +12,7 @@ import {
   FX_SEC,
   FX_WISH_MAX,
   FX_WISHES,
+  GREETING_PRESETS,
   GUEST_FX,
   type GuestFx,
 } from '@spectrastage/theme-winter/fx';
@@ -389,6 +390,18 @@ export default function GuestPage({ code }: { code: string }) {
               onChange={(e) => setName(e.target.value)}
             />
           </label>
+          <div className="stack" style={{ gap: '0.4rem' }}>
+            <div className="muted small" style={{ fontWeight: 600 }}>
+              {L('Pick a greeting or write your own', 'Gruß auswählen oder selbst schreiben')}
+            </div>
+            <div className="row" style={{ flexWrap: 'wrap' }}>
+              {GREETING_PRESETS.map((w) => (
+                <button key={w} className={`chip${text === w ? ' on' : ''}`} onClick={() => setText(w)}>
+                  {w}
+                </button>
+              ))}
+            </div>
+          </div>
           <label>
             {L('Your greeting', 'Dein Gruß')}
             <textarea
