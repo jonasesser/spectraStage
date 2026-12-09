@@ -260,6 +260,22 @@ export const PlaylistItemSchema = z.object({
     .array(z.object({ atSec: z.number().min(0).max(86400), themeId: id, effectId: id }))
     .max(50)
     .optional(),
+  /**
+   * Scenes laid over this item at fixed times (seconds from item start) while it goes on
+   * underneath – a keyed video (logo animation …) or a scene "across the room". `main`: only on
+   * the main wall (videos).
+   */
+  overlays: z
+    .array(
+      z.object({
+        atSec: z.number().min(0).max(86400),
+        sec: z.number().min(1).max(600),
+        scene: SceneRefSchema,
+        main: z.boolean().optional(),
+      }),
+    )
+    .max(8)
+    .optional(),
 });
 export type PlaylistItem = z.infer<typeof PlaylistItemSchema>;
 

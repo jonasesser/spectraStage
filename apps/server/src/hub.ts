@@ -18,6 +18,7 @@ import {
   worldLayout,
   type Command,
   type ControllerSecrets,
+  type Playlist,
   type Presence,
   type Profile,
   type RtcData,
@@ -376,6 +377,7 @@ export class Hub {
       logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' }[];
       frame?: string;
       videos: { id: string; pkg: string; name: string; sec: number; key?: 'none' | 'green' | 'black' }[];
+      playlists?: Playlist[];
     },
   ): boolean {
     const ls = this.live.get(sessionId) ?? this.load(sessionId);
@@ -430,6 +432,12 @@ export class Hub {
         ...(v.key ? { key: v.key } : {}),
       })),
     ].slice(-40);
+    // running orders: the one with the same id is replaced (playing sides keep playing it)
+    for (const pl of pkg.playlists ?? []) {
+      const i = next.playlists.findIndex((p) => p.id === pl.id);
+      if (i >= 0) next.playlists[i] = pl;
+      else if (next.playlists.length < 100) next.playlists.push(pl);
+    }
     this.commit(ls, next, 'system', 'show package');
     for (const f of gone) this.onVideoGone?.(sessionId, f);
     return true;

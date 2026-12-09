@@ -139,22 +139,57 @@ export function activeSceneFor(
   return base;
 }
 
-/** A scene played in over the running one (that goes on underneath), while it plays. */
+/** A scene lying over the running one: played in by hand, or timed in the playlist item. */
+export interface OverlayScene extends ActiveScene {
+  endAt: number;
+  /** Only on the main wall (a video). */
+  mainOnly?: boolean;
+}
+
+/**
+ * A scene played in over the running one (that goes on underneath), while it plays – one played
+ * in by hand wins over one the playlist item brings at its time.
+ */
 export function overlaySceneFor(
   surface: {
+    playback?: Playback;
     insert?: { id: string; scene: SceneRef; seed: number; startedAt: number; endAt: number; keep?: boolean };
   },
   now: number,
-): ActiveScene | null {
+  playlists?: readonly Playlist[],
+): OverlayScene | null {
   const ins = surface.insert;
-  if (!ins?.keep || now < ins.startedAt - 50 || now >= ins.endAt) return null;
-  return {
-    scene: ins.scene,
-    key: `o:${ins.id}`,
-    seed: ins.seed,
-    startedAt: ins.startedAt,
-    transition: INSERT_FADE,
-  };
+  if (ins?.keep && now >= ins.startedAt - 50 && now < ins.endAt)
+    return {
+      scene: ins.scene,
+      key: `o:${ins.id}`,
+      seed: ins.seed,
+      startedAt: ins.startedAt,
+      transition: INSERT_FADE,
+      endAt: ins.endAt,
+    };
+  // a scene played in instead of the playback: nothing of the playlist lies over it
+  if (ins && !ins.keep && now >= ins.startedAt - 50 && now < ins.endAt) return null;
+  if (!playlists || surface.playback?.mode !== 'playlist') return null;
+  const base = activeScene(surface.playback, playlists, now);
+  const pos = base?.position;
+  if (!base || !pos?.item.overlays) return null;
+  for (let i = 0; i < pos.item.overlays.length; i++) {
+    const o = pos.item.overlays[i]!;
+    const startedAt = pos.itemStart + o.atSec * 1000;
+    const endAt = Math.min(startedAt + o.sec * 1000, pos.itemEnd);
+    if (now < startedAt - 50 || now >= endAt) continue;
+    return {
+      scene: o.scene,
+      key: `${base.key}:o${i}`,
+      seed: hashInts(base.seed, 0x0e1 + i),
+      startedAt,
+      transition: INSERT_FADE,
+      endAt,
+      ...(o.main ? { mainOnly: true } : {}),
+    };
+  }
+  return null;
 }
 
 export interface ScheduledEffect {

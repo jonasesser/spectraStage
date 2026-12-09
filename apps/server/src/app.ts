@@ -31,7 +31,15 @@ import { Store, type TokenRow } from './db.ts';
 import { Hub, HubError, type Client } from './hub.ts';
 import { clientIp, createLimiter } from './security.ts';
 import { zipStream } from './zip.ts';
-import { copyEntry, PACKAGE_FILE, PackageSchema, pngAspect, readEntry, zipEntries } from './package.ts';
+import {
+  copyEntry,
+  PACKAGE_FILE,
+  PackageSchema,
+  packagePlaylists,
+  pngAspect,
+  readEntry,
+  zipEntries,
+} from './package.ts';
 
 export interface AppContext {
   app: FastifyInstance;
@@ -537,6 +545,10 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
         );
         videos.push({ id: fid, pkg: v.id, name: v.name, sec: v.sec, ...(v.key ? { key: v.key } : {}) });
       }
+      const pl = packagePlaylists(pkg, hub.catalog, new Map(videos.map((v) => [v.pkg, v])), () =>
+        randomBytes(9).toString('base64url'),
+      );
+      skipped.push(...pl.skipped);
       const until = pkg.brand?.until ? new Date(`${pkg.brand.until}T23:59:00`).getTime() : undefined;
       hub.applyPackage(row.session_id, {
         ...(pkg.brand
@@ -552,10 +564,16 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
           : {}),
         logos,
         videos,
+        playlists: pl.playlists,
       });
-      return reply
-        .code(201)
-        .send({ ok: true, name: pkg.name, logos: logos.length, videos: videos.length, skipped });
+      return reply.code(201).send({
+        ok: true,
+        name: pkg.name,
+        logos: logos.length,
+        videos: videos.length,
+        playlists: pl.playlists.length,
+        skipped,
+      });
     } catch (err) {
       if (err instanceof HubError) throw err;
       if (err instanceof z.ZodError)

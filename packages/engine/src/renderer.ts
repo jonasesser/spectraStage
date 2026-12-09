@@ -1116,7 +1116,10 @@ export class StageRenderer {
   private themeOf(s: Surface, state: SessionState): string {
     if (s.playback.mode === 'scene') return s.playback.scene.themeId;
     const pl = state.playlists.find((p) => p.id === (s.playback as { playlistId: string }).playlistId);
-    for (const it of pl?.items ?? []) this.ensureRuntime(it.scene.themeId);
+    for (const it of pl?.items ?? []) {
+      this.ensureRuntime(it.scene.themeId);
+      for (const o of it.overlays ?? []) this.ensureRuntime(o.scene.themeId);
+    }
     return pl?.items[0]?.scene.themeId ?? state.defaultThemeId;
   }
 
@@ -2029,7 +2032,7 @@ export class StageRenderer {
     // Scene selection (deterministic from playback + clock)
     const active = activeSceneFor(s, state.playlists, now);
     // embedded videos are laid over the picture by the display: note where they play
-    for (const a of [active, overlaySceneFor(s, now)])
+    for (const a of [active, overlaySceneFor(s, now, state.playlists)])
       if (a && a.scene.themeId === 'basic' && a.scene.sceneId === 'youtube' && now >= a.startedAt)
         this.embedsNext.push({
           key: `${s.id}|${a.key}`,
@@ -2141,7 +2144,9 @@ export class StageRenderer {
         }
       }
       // a scene played in over this one (it goes on underneath)
-      const ov = overlaySceneFor(s, now);
+      const ov0 = overlaySceneFor(s, now, state.playlists);
+      // a video timed in the playlist plays on the main wall only
+      const ov = ov0?.mainOnly && world.surfaces.find((w) => w.role === 'main')?.id !== s.id ? null : ov0;
       const ovMod = ov ? this.runtimes.get(ov.scene.themeId)?.scenes[ov.scene.sceneId] : undefined;
       if (ov && ovMod && (!layer.over || layer.over.key !== ov.key || layer.over.worldKey !== worldKey)) {
         layer.disposeSlot(layer.over);
@@ -2213,8 +2218,7 @@ export class StageRenderer {
       r.setClearColor(0x000000, 0);
       r.clear(true, true, false);
       ovs.inst.render(rt, frameFor(ovs));
-      const ins = s.insert;
-      const end = ins?.endAt ?? now;
+      const end = (ovs.active as { endAt?: number }).endAt ?? s.insert?.endAt ?? now;
       mixO = Math.max(0, Math.min(1, (now - ovs.active.startedAt) / 1000, (end - now) / 1000));
     }
 

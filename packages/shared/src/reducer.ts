@@ -532,6 +532,17 @@ function validatePlaylist(playlist: Playlist, catalog: ThemeCatalog): Playlist {
                 .sort((x, y) => x.atSec - y.atSec),
             }
           : {}),
+        ...(item.overlays
+          ? {
+              overlays: item.overlays
+                .filter((o) => o.atSec < item.durationSec)
+                .map((o) => {
+                  const sc = sceneOf(requireTheme(catalog, o.scene.themeId), o.scene.sceneId);
+                  return { ...o, scene: { ...o.scene, params: sanitizeParams(sc.params, o.scene.params) } };
+                })
+                .sort((x, y) => x.atSec - y.atSec),
+            }
+          : {}),
       };
     }),
   };

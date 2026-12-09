@@ -975,6 +975,58 @@ describe('played in over the running scene', () => {
   });
 });
 
+describe('scenes timed over a playlist item', () => {
+  it('lie over the item at their time and a scene played in by hand wins', async () => {
+    const { overlaySceneFor } = await import('./playback.ts');
+    const pl: Playlist = {
+      id: 'p',
+      name: 'P',
+      kind: 'wall',
+      loop: true,
+      items: [
+        {
+          id: 'i1',
+          scene: { themeId: 't', sceneId: 'a', params: {} },
+          durationSec: 60,
+          transition: { type: 'crossfade', durationMs: 1000 },
+          ambient: null,
+          overlays: [{ atSec: 10, sec: 9, scene: { themeId: 't', sceneId: 'b', params: {} }, main: true }],
+        },
+      ],
+    };
+    const surface = {
+      playback: {
+        mode: 'playlist' as const,
+        playlistId: 'p',
+        anchorIndex: 0,
+        anchorTime: 0,
+        pausedAt: null,
+        seed: 1,
+      },
+    };
+    expect(overlaySceneFor(surface, 5_000, [pl])).toBeNull();
+    const o = overlaySceneFor(surface, 12_000, [pl])!;
+    expect(o.scene.sceneId).toBe('b');
+    expect(o.mainOnly).toBe(true);
+    expect(o.endAt).toBe(19_000);
+    expect(overlaySceneFor(surface, 19_500, [pl])).toBeNull();
+    // next round of the loop: again
+    expect(overlaySceneFor(surface, 72_000, [pl])?.scene.sceneId).toBe('b');
+    // without the playlists (old callers): nothing
+    expect(overlaySceneFor(surface, 12_000)).toBeNull();
+    const ins = {
+      id: 'x',
+      scene: { themeId: 't', sceneId: 'c', params: {} },
+      seed: 1,
+      startedAt: 11_000,
+      endAt: 15_000,
+      keep: true,
+    };
+    expect(overlaySceneFor({ ...surface, insert: ins }, 12_000, [pl])?.scene.sceneId).toBe('c');
+    expect(overlaySceneFor({ ...surface, insert: { ...ins, keep: undefined } }, 12_000, [pl])).toBeNull();
+  });
+});
+
 describe('embedded videos', () => {
   it('finds the YouTube id in links of every kind', async () => {
     const { youtubeId } = await import('./embed.ts');

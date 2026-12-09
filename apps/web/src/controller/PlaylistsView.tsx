@@ -1,7 +1,13 @@
 import { useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
 import { shownThemes } from '../lib/themes.ts';
-import { defaultParams, type Playlist, type PlaylistItem, type SessionState } from '@spectrastage/shared';
+import {
+  defaultParams,
+  sanitizeParams,
+  type Playlist,
+  type PlaylistItem,
+  type SessionState,
+} from '@spectrastage/shared';
 import { useT, type Tr } from '../lib/i18n.tsx';
 import { uuid } from '../lib/storage.ts';
 import { useShow, useStore } from './store.ts';
@@ -304,6 +310,7 @@ function PlaylistEditor({
               </label>
             </div>
             <TimedCues item={it} kidsSafe={state.kidsSafe} L={L} onChange={(cues) => update(i, { cues })} />
+            <TimedOverlays item={it} state={state} L={L} onChange={(overlays) => update(i, { overlays })} />
             <label className="check">
               <input
                 type="checkbox"
@@ -496,6 +503,131 @@ function TimedCues({
           }}
         >
           ＋ {L('Effect at a time', 'Effekt zu einer Zeit')}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+type Overlay = NonNullable<PlaylistItem['overlays']>[number];
+
+/**
+ * Videos and scenes "across the room" laid over this item at fixed times – the scene goes on
+ * underneath (videos with a green or black background, on the main wall).
+ */
+function TimedOverlays({
+  item,
+  state,
+  L,
+  onChange,
+}: {
+  item: PlaylistItem;
+  state: SessionState;
+  L: Tr;
+  onChange: (overlays: Overlay[]) => void;
+}) {
+  const overlays = item.overlays ?? [];
+  const player = shownThemes()
+    .flatMap((t) => t.scenes.map((x) => ({ t, x })))
+    .find(({ x }) => x.params.some((p) => p.type === 'video'));
+  const across = shownThemes().flatMap((t) =>
+    t.scenes.filter((x) => x.overlay === 'keep' && x.oneShotSec).map((x) => ({ t, x })),
+  );
+  const videos = player ? (state.videos ?? []) : [];
+  type Opt = { value: string; label: string; make: (atSec: number) => Overlay };
+  const opts: Opt[] = [
+    ...videos.map((v) => ({
+      value: `video:${v.id}`,
+      label: `🎥 ${v.name}`,
+      make: (atSec: number): Overlay => ({
+        atSec,
+        sec: Math.min(600, v.sec + 0.5),
+        scene: {
+          themeId: player!.t.id,
+          sceneId: player!.x.id,
+          params: sanitizeParams(player!.x.params, { video: v.id, key: v.key ?? 'none', sound: false }),
+        },
+        main: true,
+      }),
+    })),
+    ...across.map(({ t, x }) => ({
+      value: `${t.id}/${x.id}`,
+      label: `${x.icon} ${L.text(x.name)}`,
+      make: (atSec: number): Overlay => ({
+        atSec,
+        sec: x.oneShotSec ?? 10,
+        scene: { themeId: t.id, sceneId: x.id, params: sanitizeParams(x.params, {}) },
+      }),
+    })),
+  ];
+  const valueOf = (o: Overlay) =>
+    o.main && typeof o.scene.params.video === 'string'
+      ? `video:${o.scene.params.video}`
+      : `${o.scene.themeId}/${o.scene.sceneId}`;
+  const sorted = (list: Overlay[]) => [...list].sort((a, b) => a.atSec - b.atSec);
+  if (opts.length === 0 && overlays.length === 0) return null;
+  return (
+    <div className="stack">
+      <div className="muted small" style={{ fontWeight: 600 }}>
+        {L('Videos and scenes over it', 'Videos und Szenen darüber')}
+      </div>
+      {overlays.map((o, i) => (
+        <div key={i} className="row" style={{ flexWrap: 'nowrap' }}>
+          <input
+            aria-label={L('Time (m:ss)', 'Zeit (m:ss)')}
+            defaultValue={fmtTime(o.atSec)}
+            style={{ width: 80 }}
+            onBlur={(e) => {
+              const v = parseTime(e.target.value);
+              if (Number.isFinite(v))
+                onChange(
+                  sorted(
+                    overlays.map((x, j) =>
+                      j === i ? { ...x, atSec: Math.min(item.durationSec - 1, Math.max(0, v)) } : x,
+                    ),
+                  ),
+                );
+              else e.target.value = fmtTime(o.atSec);
+            }}
+          />
+          <select
+            className="grow"
+            value={valueOf(o)}
+            onChange={(e) => {
+              const opt = opts.find((x) => x.value === e.target.value);
+              if (opt) onChange(overlays.map((x, j) => (j === i ? opt.make(x.atSec) : x)));
+            }}
+            aria-label={L('Video or scene', 'Video oder Szene')}
+          >
+            {!opts.some((x) => x.value === valueOf(o)) && (
+              <option value={valueOf(o)}>{L('(no longer there)', '(nicht mehr vorhanden)')}</option>
+            )}
+            {opts.map((x) => (
+              <option key={x.value} value={x.value}>
+                {x.label}
+              </option>
+            ))}
+          </select>
+          <button
+            className="btn icon small danger"
+            aria-label={L('Remove', 'Entfernen')}
+            onClick={() => onChange(overlays.filter((_, j) => j !== i))}
+          >
+            ✕
+          </button>
+        </div>
+      ))}
+      <div>
+        <button
+          className="btn small"
+          disabled={opts.length === 0 || overlays.length >= 8}
+          onClick={() => {
+            const last = overlays[overlays.length - 1];
+            const at = Math.min(item.durationSec - 1, last ? last.atSec + last.sec + 10 : 20);
+            onChange(sorted([...overlays, opts[0]!.make(at)]));
+          }}
+        >
+          ＋ {L('Video or scene over it', 'Video oder Szene darüber')}
         </button>
       </div>
     </div>

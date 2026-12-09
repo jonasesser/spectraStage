@@ -11,6 +11,8 @@ import { open } from 'node:fs/promises';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { z } from 'zod';
+import { sanitizeParams } from '@spectrastage/shared';
+import type { ParamValues, Playlist, PlaylistItem, ThemeCatalog } from '@spectrastage/shared';
 
 export const PACKAGE_FILE = 'paket.json';
 
@@ -67,6 +69,55 @@ export const PackageSchema = z.object({
       }),
     )
     .max(40)
+    .optional(),
+  /**
+   * Running orders made for this show, created as playlists on import (a new import replaces the
+   * one with the same id). Scenes as "theme/scene", videos by their id in this package.
+   */
+  playlists: z
+    .array(
+      z.object({
+        id,
+        name: z.string().trim().min(1).max(60),
+        loop: z.boolean().optional(),
+        items: z
+          .array(
+            z.object({
+              scene: z.string().max(130),
+              sec: z
+                .number()
+                .min(5)
+                .max(24 * 3600),
+              params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+              /** Effects now and then ("theme/effect"), every minGap … maxGap seconds. */
+              effects: z.array(z.string().max(130)).max(12).optional(),
+              gap: z.tuple([z.number().min(5).max(3600), z.number().min(5).max(3600)]).optional(),
+              transition: z
+                .object({
+                  type: z.enum(['cut', 'crossfade', 'fadeBlack']),
+                  ms: z.number().int().min(0).max(10000),
+                })
+                .optional(),
+              /** Laid over the scene at a time: a video of this package or a scene "theme/scene". */
+              overlays: z
+                .array(
+                  z.object({
+                    at: z.number().min(0).max(86400),
+                    video: id.optional(),
+                    scene: z.string().max(130).optional(),
+                    sec: z.number().min(1).max(600).optional(),
+                    params: z.record(z.string(), z.union([z.string(), z.number(), z.boolean()])).optional(),
+                  }),
+                )
+                .max(8)
+                .optional(),
+            }),
+          )
+          .min(1)
+          .max(100),
+      }),
+    )
+    .max(10)
     .optional(),
 });
 export type ShowPackage = z.infer<typeof PackageSchema>;
@@ -150,4 +201,99 @@ export function pngAspect(head: Buffer): number | null {
   const w = head.readUInt32BE(16);
   const h = head.readUInt32BE(20);
   return w > 0 && h > 0 ? w / h : null;
+}
+
+/** The id a package playlist gets in the show (stable: a new import replaces it). */
+export function packagePlaylistId(pkgId: string): string {
+  return `pkg-${pkgId}`;
+}
+
+/**
+ * The package's running orders as playlists of the show: scenes and effects the installed themes
+ * do not have are left out (and reported), videos point at the files just imported.
+ */
+export function packagePlaylists(
+  pkg: ShowPackage,
+  catalog: ThemeCatalog,
+  videos: ReadonlyMap<string, { id: string; sec: number; key?: 'none' | 'green' | 'black' }>,
+  newId: () => string,
+): { playlists: Playlist[]; skipped: string[] } {
+  const skipped: string[] = [];
+  const split = (ref: string) => {
+    const [t, x] = ref.split('/');
+    return { theme: t ? catalog.get(t) : undefined, x: x ?? '' };
+  };
+  const sceneRef = (ref: string, params: ParamValues | undefined) => {
+    const { theme, x } = split(ref);
+    const sc = theme?.scenes.find((s) => s.id === x);
+    if (!theme || !sc) return null;
+    return { ref: { themeId: theme.id, sceneId: sc.id, params: sanitizeParams(sc.params, params) }, sc };
+  };
+  // the scene that plays uploaded videos (whichever theme brings it)
+  const player = catalog.themes
+    .flatMap((t) => t.scenes.map((sc) => ({ t, sc })))
+    .find(({ sc }) => sc.params.some((p) => p.type === 'video'));
+  const playlists = (pkg.playlists ?? []).map((pl): Playlist => {
+    const items: PlaylistItem[] = [];
+    for (const it of pl.items) {
+      const s = sceneRef(it.scene, it.params);
+      if (!s) {
+        skipped.push(`${pl.name}: ${it.scene}`);
+        continue;
+      }
+      const effects = (it.effects ?? []).flatMap((ref) => {
+        const { theme, x } = split(ref);
+        if (theme?.effects.some((e) => e.id === x)) return [{ themeId: theme.id, effectId: x }];
+        skipped.push(`${pl.name}: ${ref}`);
+        return [];
+      });
+      const overlays: NonNullable<PlaylistItem['overlays']> = [];
+      for (const o of it.overlays ?? []) {
+        if (o.at >= it.sec) continue;
+        if (o.video) {
+          const v = videos.get(o.video);
+          if (!v || !player) {
+            skipped.push(`${pl.name}: video ${o.video}`);
+            continue;
+          }
+          overlays.push({
+            atSec: o.at,
+            sec: Math.min(600, o.sec ?? v.sec + 0.5),
+            scene: {
+              themeId: player.t.id,
+              sceneId: player.sc.id,
+              params: sanitizeParams(player.sc.params, {
+                ...o.params,
+                video: v.id,
+                key: v.key ?? 'none',
+                sound: false,
+              }),
+            },
+            main: true,
+          });
+        } else if (o.scene) {
+          const os = sceneRef(o.scene, o.params);
+          if (!os) {
+            skipped.push(`${pl.name}: ${o.scene}`);
+            continue;
+          }
+          overlays.push({ atSec: o.at, sec: o.sec ?? os.sc.oneShotSec ?? 10, scene: os.ref });
+        }
+      }
+      items.push({
+        id: newId(),
+        scene: s.ref,
+        durationSec: it.sec,
+        transition: it.transition
+          ? { type: it.transition.type, durationMs: it.transition.ms }
+          : { type: 'crossfade', durationMs: 5000 },
+        ambient: effects.length
+          ? { effects, minGapSec: it.gap?.[0] ?? 40, maxGapSec: it.gap?.[1] ?? 90 }
+          : null,
+        ...(overlays.length ? { overlays: overlays.sort((a, b) => a.atSec - b.atSec) } : {}),
+      });
+    }
+    return { id: packagePlaylistId(pl.id), name: pl.name, kind: 'wall', loop: pl.loop ?? true, items };
+  });
+  return { playlists: playlists.filter((p) => p.items.length > 0), skipped };
 }

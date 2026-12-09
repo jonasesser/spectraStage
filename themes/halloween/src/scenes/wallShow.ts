@@ -592,7 +592,16 @@ export class Rig {
     const rot = c.tracks.find((k) => k.name.endsWith('Hips.quaternion'));
     const tt = Math.max(0, Math.min(c.duration, t));
     const v = (tr: THREE.KeyframeTrack | undefined, n: number, at: number) =>
-      tr ? Array.from(tr.createInterpolant(new Float32Array(n)).evaluate(at)) : new Array<number>(n).fill(0);
+      tr
+        ? Array.from(
+            (
+              (tr.createInterpolant as unknown as (r: Float32Array) => unknown).call(
+                tr,
+                new Float32Array(n),
+              ) as { evaluate(t: number): ArrayLike<number> }
+            ).evaluate(at),
+          )
+        : new Array<number>(n).fill(0);
     const p0 = v(pos, 3, 0);
     const p1 = v(pos, 3, tt);
     const q = v(rot, 4, tt);
