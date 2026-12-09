@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { publicThemes } from './lib/themes.ts';
+import { shownThemes } from './lib/themes.ts';
 import { formatCode, normalizeCode } from '@spectrastage/shared';
 import type { ApiError } from './lib/api.ts';
 import { api } from './lib/api.ts';
@@ -32,7 +32,7 @@ export default function Landing() {
     new URLSearchParams(location.search).has('invite') ? 'join' : 'create',
   );
   const [name, setName] = useState(L('Halloween at our place', 'Halloween bei uns'));
-  const [themeId, setThemeId] = useState(publicThemes()[0]?.id ?? 'halloween');
+  const [themeId, setThemeId] = useState(shownThemes()[0]?.id ?? 'halloween');
   const [key, setKey] = useState('');
   const [code, setCode] = useState(new URLSearchParams(location.search).get('invite') ?? '');
   const [helper, setHelper] = useState('');
@@ -157,7 +157,7 @@ export default function Landing() {
                   <input value={name} onChange={(e) => setName(e.target.value.slice(0, 60))} />
                 </label>
                 <div className="theme-pick" role="radiogroup" aria-label={L('Theme', 'Thema')}>
-                  {publicThemes().map((t) => (
+                  {shownThemes().map((t) => (
                     <button
                       type="button"
                       key={t.id}

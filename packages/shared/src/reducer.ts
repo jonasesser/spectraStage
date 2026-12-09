@@ -13,7 +13,7 @@ import type {
 } from './schema.ts';
 import { OWNER_ONLY } from './schema.ts';
 import type { PlaylistTemplate, SurfaceKind, ThemeCatalog, ThemeManifest } from './theme.ts';
-import { sanitizeParams, showCatalog } from './theme.ts';
+import { sanitizeParams } from './theme.ts';
 import { isConvexQuad, UNIT_QUAD } from './homography.ts';
 import { playlistPosition } from './playback.ts';
 import {
@@ -61,11 +61,6 @@ export interface ReducerContext {
   newSeed: () => number;
   /** Scheduling lead for cues (ms). */
   leadMs?: number;
-  /**
-   * Set by the server only when a `theme.unlock` command carried the right fixed code: the
-   * private themes that code opens. Without it, unlocking fails.
-   */
-  unlockThemes?: string[];
   /** A new secret for links handed out to guests (server only). */
   newSecret?: () => string;
 }
@@ -571,8 +566,7 @@ function names(list: readonly { id: string; name: string }[], ids: readonly stri
 export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerContext): ReducerResult {
   if (OWNER_ONLY.has(cmd.t) && ctxIn.actor.role !== 'owner')
     fail('forbidden', 'Only the show owner can do this');
-  // locked private themes do not exist for a show until it was unlocked
-  const ctx: ReducerContext = { ...ctxIn, catalog: showCatalog(ctxIn.catalog, input.unlocked) };
+  const ctx = ctxIn;
   const state = structuredClone(input);
   pruneCues(state, ctx.now);
   const res = (summary: string, extra: Partial<ReducerResult> = {}): ReducerResult => {
@@ -681,17 +675,6 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       v.key = cmd.key;
       return res('video background');
     }
-    case 'theme.unlock': {
-      if (!ctx.unlockThemes?.length) fail('wrong_code', 'Wrong code');
-      state.unlocked = [...new Set([...(state.unlocked ?? []), ...ctx.unlockThemes])].slice(0, 16);
-      return res('private theme unlocked');
-    }
-    case 'theme.lock':
-      if (!state.unlocked?.length) return res('nothing to lock', { changed: false });
-      state.unlocked = [];
-      if (ctxIn.catalog.get(state.defaultThemeId)?.locked)
-        state.defaultThemeId = ctxIn.catalog.themes.find((t) => !t.locked)?.id ?? state.defaultThemeId;
-      return res('private themes locked');
     case 'brand.set': {
       const b = state.brand ?? { title: '', subtitle: '', logoId: null, until: ctx.now + BRAND_DEFAULT_MS };
       if (cmd.title !== undefined) b.title = cmd.title.trim();

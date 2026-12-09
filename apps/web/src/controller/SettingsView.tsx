@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
-import { hasPrivateThemes, shownThemes } from '../lib/themes.ts';
+import { shownThemes } from '../lib/themes.ts';
 import { guestUrl, qrSvg, qrTarget } from '../lib/guestLink.ts';
 import { formatCode } from '@spectrastage/shared';
 import { useLang, useT, type Tr } from '../lib/i18n.tsx';
@@ -64,10 +64,9 @@ export function SettingsView() {
         </label>
       </section>
 
-      {hasPrivateThemes && <PrivateTheme L={L} />}
       <ShowPackage L={L} />
-      {(state.unlocked?.length ?? 0) > 0 || state.brand ? <Branding L={L} /> : null}
-      {state.unlocked?.includes('winter') || state.guestWall ? <GuestWall L={L} /> : null}
+      <Branding L={L} />
+      <GuestWall L={L} />
 
       <section className="panel stack">
         <h2>{L('Sound', 'Ton')}</h2>
@@ -531,68 +530,6 @@ function SafetyChecklist({ L }: { L: Tr }) {
         </label>
       ))}
     </div>
-  );
-}
-
-/**
- * Private themes: unlocked for this show with the fixed code set on the server. The code is
- * never stored in the show; locking again hides the themes.
- */
-function PrivateTheme({ L }: { L: Tr }) {
-  const store = useStore();
-  const { state, role } = useShow();
-  const [code, setCode] = useState('');
-  const open = (state.unlocked?.length ?? 0) > 0;
-  if (role !== 'owner') return null;
-  return (
-    <section className="panel stack">
-      <h2>{L('Private theme', 'Privates Thema')}</h2>
-      {open ? (
-        <>
-          <p className="muted small" style={{ margin: 0 }}>
-            {L(
-              'Unlocked for this show. Other shows do not see it.',
-              'Für diese Show freigeschaltet. Andere Shows sehen es nicht.',
-            )}
-          </p>
-          <button className="btn" onClick={() => store.send({ t: 'theme.lock' })}>
-            {L('Lock again', 'Wieder sperren')}
-          </button>
-        </>
-      ) : (
-        <form
-          className="row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            if (!code.trim()) return;
-            void store
-              .send({ t: 'theme.unlock', code: code.trim() }, (r) =>
-                r.code === 'wrong_code'
-                  ? L('Wrong code', 'Falscher Code')
-                  : r.code === 'rate_limited'
-                    ? L(
-                        'Too many attempts – wait a few minutes',
-                        'Zu viele Versuche – ein paar Minuten warten',
-                      )
-                    : (r.message ?? 'Error'),
-              )
-              .then((ok) => ok && setCode(''));
-          }}
-        >
-          <input
-            type="password"
-            autoComplete="off"
-            placeholder={L('Unlock code', 'Freischalt-Code')}
-            value={code}
-            onChange={(e) => setCode(e.target.value.slice(0, 64))}
-            style={{ flex: 1 }}
-          />
-          <button className="btn primary" type="submit">
-            {L('Unlock', 'Freischalten')}
-          </button>
-        </form>
-      )}
-    </section>
   );
 }
 

@@ -164,20 +164,19 @@ const item = (
 
 /**
  * Winter lights: an elegant, calm Christmas theme for business events – gold, silver and night
- * blue, fine lines and soft lights, no figures. Private (locked) until the show is unlocked with
- * the server's code; names and logos only ever come from the show's own branding.
+ * blue, fine lines and soft lights, no figures. Names and logos only ever come from the show's own
+ * branding (or a show package the owner imports).
  */
 export const winterManifest: ThemeManifest = {
   id: 'winter',
   version: '1.0.0',
-  name: L('Winter Lights', 'Winterlicht'),
+  name: L('Christmas Lights', 'Weihnachtslicht'),
   description: L(
     'Elegant Christmas worlds in gold and night blue for every side of the room.',
     'Elegante Weihnachtswelten in Gold und Nachtblau für alle Seiten des Raums.',
   ),
   icon: '❄️',
   rating: 'family',
-  locked: true,
   scenes: [
     world(
       'snowfall',

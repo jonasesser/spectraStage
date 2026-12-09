@@ -624,8 +624,6 @@ export const SessionStateSchema = z.object({
     .nullable()
     .optional(),
   schedule: ScheduleSchema.optional(),
-  /** Private themes unlocked for this show with the server's fixed code. */
-  unlocked: z.array(id).max(16).optional(),
   /**
    * Private branding for this show only (never part of a theme): texts and a logo that branded
    * scenes show. Temporary – removed with its files at `until`.
@@ -739,9 +737,7 @@ export const CommandSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('video.delete'), id: z.string().max(40) }),
   z.object({ t: z.literal('video.setKey'), id: z.string().max(40), key: z.enum(['none', 'green', 'black']) }),
   /** Unlock private themes for this show (checked on the server against its fixed code). */
-  z.object({ t: z.literal('theme.unlock'), code: z.string().min(1).max(64) }),
   /** Lock private themes again (surfaces using them fall back to the default theme). */
-  z.object({ t: z.literal('theme.lock') }),
   /** Private branding texts (the logo is uploaded separately); `until` = when it is removed. */
   z.object({
     t: z.literal('brand.set'),
@@ -1028,8 +1024,6 @@ export const OWNER_ONLY: ReadonlySet<CommandType> = new Set<CommandType>([
   'device.reject',
   'device.remove',
   'controller.remove',
-  'theme.unlock',
-  'theme.lock',
   'greeting.deleteAll',
 ]);
 

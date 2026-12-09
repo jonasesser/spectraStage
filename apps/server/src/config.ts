@@ -12,8 +12,6 @@ export interface Config {
   inviteTtlMs: number;
   logLevel: string;
   webRoot: string | null;
-  /** Fixed code that unlocks private themes for a show (empty = private themes stay locked). */
-  themeUnlockCode: string;
   /** Relaxes rate limits (tests). */
   testMode: boolean;
 }
@@ -44,7 +42,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env, overrides: Part
     inviteTtlMs: 15 * 60_000,
     logLevel: env.LOG_LEVEL || 'info',
     webRoot: env.WEB_ROOT || null,
-    themeUnlockCode: (env.THEME_UNLOCK_CODE ?? '').trim(),
     testMode: false,
     ...overrides,
   };

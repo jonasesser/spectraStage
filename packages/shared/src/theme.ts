@@ -151,12 +151,6 @@ export interface ThemeManifest {
   autoPlaylists?: Partial<Record<SurfaceKind, string>>;
   /** Surfaces created for a new show so the preview works before any projector is connected. */
   starterStage?: { name: LocalizedText; kind: SurfaceKind }[];
-  /**
-   * Private theme: hidden and refused until the show was unlocked with the server's fixed code
-   * (THEME_UNLOCK_CODE). The theme itself stays neutral – private content (names, logos) only
-   * ever lives in the show's own branding on the server.
-   */
-  locked?: boolean;
 }
 
 export interface ThemeCatalog {
@@ -165,19 +159,6 @@ export interface ThemeCatalog {
 }
 
 export function createCatalog(themes: ThemeManifest[]): ThemeCatalog {
-  const map = new Map(themes.map((t) => [t.id, t]));
-  return { themes, get: (id) => map.get(id) };
-}
-
-/** The themes a show may use: locked themes only once unlocked for that show. */
-export function themeUsable(theme: ThemeManifest, unlocked: readonly string[] | undefined): boolean {
-  return !theme.locked || !!unlocked?.includes(theme.id);
-}
-
-/** The catalog as one show sees it (locked themes left out until unlocked). */
-export function showCatalog(catalog: ThemeCatalog, unlocked: readonly string[] | undefined): ThemeCatalog {
-  if (!catalog.themes.some((t) => t.locked)) return catalog;
-  const themes = catalog.themes.filter((t) => themeUsable(t, unlocked));
   const map = new Map(themes.map((t) => [t.id, t]));
   return { themes, get: (id) => map.get(id) };
 }

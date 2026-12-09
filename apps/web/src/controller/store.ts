@@ -1,4 +1,3 @@
-import { setUnlockedThemes } from '../lib/themes.ts';
 import { createContext, useContext, useSyncExternalStore } from 'react';
 import type { Command, ControllerSecrets, Presence, Role, SessionState } from '@spectrastage/shared';
 import { Connection, type CommandResult, type ConnStatus } from '../lib/connection.ts';
@@ -35,7 +34,6 @@ export class ControllerStore {
       onStatus: (status) => this.set({ status }),
       onWelcome: (m) => this.set({ role: m.role, subjectId: m.subjectId }),
       onSnapshot: (state, secrets) => {
-        setUnlockedThemes(state?.unlocked);
         this.set({ state, secrets: secrets ?? this.snap.secrets });
       },
       onPresence: (presence) => this.set({ presence }),

@@ -453,49 +453,15 @@ describe('reliability', () => {
 });
 
 describe('private themes & branding', () => {
-  it('keeps a locked theme hidden until the fixed code unlocks it for that show only', async () => {
-    await ctx.close();
-    await start({ themeUnlockCode: 'Winter-2026' });
-    const a = await createShow();
-    const b = await createShow();
-    const surface = a.owner.state!.surfaces[0]!.id;
-    // refused while locked
-    const before = await a.owner.cmd({
-      t: 'surface.setScene',
-      surfaceIds: [surface],
-      themeId: 'winter',
-      sceneId: 'snowfall',
-    });
-    expect(before.type).toBe('nack');
-    expect((await a.owner.cmd({ t: 'theme.unlock', code: 'wrong' })).type).toBe('nack');
-    // case, spaces and dashes do not matter
-    expect((await a.owner.cmd({ t: 'theme.unlock', code: 'winter 2026' })).type).toBe('ack');
-    await a.owner.wait((m) => m.type === 'snapshot' && !!m.state.unlocked?.includes('winter'));
-    const after = await a.owner.cmd({
-      t: 'surface.setScene',
-      surfaceIds: [surface],
-      themeId: 'winter',
-      sceneId: 'snowfall',
-    });
-    expect(after.type).toBe('ack');
-    // the other show still cannot use it
-    const other = await b.owner.cmd({
-      t: 'surface.setScene',
-      surfaceIds: [b.owner.state!.surfaces[0]!.id],
-      themeId: 'winter',
-      sceneId: 'snowfall',
-    });
-    expect(other.type).toBe('nack');
-    a.owner.close();
-    b.owner.close();
-  });
-
-  it('refuses unlocking when the server has no code and limits attempts', async () => {
+  it('offers the Christmas theme to every show', async () => {
     const { owner } = await createShow();
-    expect((await owner.cmd({ t: 'theme.unlock', code: 'anything' })).type).toBe('nack');
-    for (let i = 0; i < 8; i++) await owner.cmd({ t: 'theme.unlock', code: `x${i}` });
-    const r = await owner.cmd({ t: 'theme.unlock', code: 'again' });
-    expect(r.type === 'nack' && r.code).toBe('rate_limited');
+    const r = await owner.cmd({
+      t: 'surface.setScene',
+      surfaceIds: [owner.state!.surfaces[0]!.id],
+      themeId: 'winter',
+      sceneId: 'snowfall',
+    });
+    expect(r.type).toBe('ack');
     owner.close();
   });
 
@@ -532,10 +498,7 @@ describe('private themes & branding', () => {
 
 describe('greeting wall', () => {
   it('takes greetings through the guest link (no account) and queues them on the main wall', async () => {
-    await ctx.close();
-    await start({ themeUnlockCode: 'code-1234' });
     const { owner, ownerToken } = await createShow();
-    expect((await owner.cmd({ t: 'theme.unlock', code: 'code-1234' })).type).toBe('ack');
     expect((await owner.cmd({ t: 'guest.setup', open: true })).type).toBe('ack');
     await owner.wait((m) => m.type === 'snapshot' && !!m.state.guestWall);
     const code = owner.state!.guestWall!.code;

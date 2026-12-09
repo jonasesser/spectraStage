@@ -4,7 +4,6 @@ import { basicManifest } from '@spectrastage/theme-basic/manifest';
 import { winterManifest } from '@spectrastage/theme-winter/manifest';
 
 /**
- * All installed themes (build-time registration). The first theme is the default. Locked (private)
- * themes stay hidden until a show is unlocked with the server's code.
+ * All installed themes (build-time registration). The first theme is the default.
  */
 export const catalog = createCatalog([halloweenManifest, basicManifest, winterManifest]);

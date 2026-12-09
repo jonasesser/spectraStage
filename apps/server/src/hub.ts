@@ -13,7 +13,6 @@ import {
   isValidCode,
   pruneCues,
   surfacesForSides,
-  showCatalog,
   weatherK,
   weatherSnow,
   worldLayout,
@@ -41,7 +40,7 @@ function logoIds(b: SessionState['brand']): string[] {
 const FX_MS = 8000;
 import type { Config } from './config.ts';
 import { randomBytes } from 'node:crypto';
-import { codeMatches, hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
+import { hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
 
 export interface Client {
   ws: WebSocket;
@@ -60,8 +59,6 @@ interface LiveSession {
   cooldowns: Map<string, number>;
   presenceTimer: NodeJS.Timeout | null;
   lastClientAt: number;
-  /** Failed unlock attempts (times) – a handful per 10 minutes. */
-  unlockFails?: number[];
 }
 
 export interface Logger {
@@ -323,8 +320,8 @@ export class Hub {
     const gw = st.guestWall;
     const pending = (st.greetings ?? []).filter((g) => g.slot === undefined && !g.hidden);
     if (!gw || !pending.length || st.blackoutAll) return;
-    // the greeting scene is part of the (private) winter theme – only when the show may use it
-    if (!showCatalog(this.catalog, st.unlocked).get('winter')) return;
+    // the greeting scene is part of the winter theme
+    if (!this.catalog.get('winter')) return;
     const main = worldLayout(st.surfaces).find((w) => w.role === 'main');
     const targets =
       gw.where === 'walls'
@@ -742,18 +739,6 @@ export class Hub {
       }
     }
 
-    let unlockThemes: string[] | undefined;
-    if (cmd.t === 'theme.unlock') {
-      const fails = (ls.unlockFails ?? []).filter((t) => now - t < 10 * 60_000);
-      ls.unlockFails = fails;
-      if (fails.length >= 8)
-        return { type: 'nack', id: cmdId, code: 'rate_limited', message: 'Too many attempts, wait a moment' };
-      if (!this.config.themeUnlockCode || !codeMatches(cmd.code, this.config.themeUnlockCode)) {
-        fails.push(now);
-        return { type: 'nack', id: cmdId, code: 'wrong_code', message: 'Wrong code' };
-      }
-      unlockThemes = this.catalog.themes.filter((t) => t.locked).map((t) => t.id);
-    }
     const prevLogos = logoIds(ls.state.brand);
 
     const rtts = Object.entries(ls.presence.devices)
@@ -767,7 +752,6 @@ export class Hub {
         newId,
         newSeed,
         leadMs: cueLeadMs(rtts),
-        unlockThemes,
         newSecret: () => randomBytes(18).toString('base64url'),
       });
       if (r.changed) {
@@ -1122,8 +1106,7 @@ export class Hub {
     if (data.ambient) next.ambient = data.ambient;
     if (typeof data.kidsSafe === 'boolean') next.kidsSafe = data.kidsSafe;
     const theme = data.defaultThemeId ? this.catalog.get(data.defaultThemeId) : undefined;
-    // (a private theme only when this show has it unlocked)
-    if (theme && (!theme.locked || next.unlocked?.includes(theme.id))) next.defaultThemeId = theme.id;
+    if (theme) next.defaultThemeId = theme.id;
     next.cues = [];
     this.commit(ls, next, actor, 'import');
   }

@@ -34,12 +34,9 @@ Register it in `packages/catalog/src/manifests.ts` and `packages/catalog/src/run
 - `SoundApi`: procedural `whoosh`, `ooh`, `chime`, `knock`, `rumble`, `pop`, `flutter`, `scuttle`,
   `arpeggio`, `ambience`.
 
-## Private themes and branding
+## Branding
 
-- `locked: true` in a manifest makes a theme **private**: it is hidden in every picker and refused
-  by the server until the show was unlocked with the server's fixed code (`THEME_UNLOCK_CODE`,
-  Settings → Private theme). Unlocking applies to that one show only.
-- A private theme stays **neutral** in the repository. Names, slogans and logos never go into theme
+- Themes stay **neutral** in the repository. Names, slogans and logos never go into theme
   code: they live in the show's own branding (`state.brand`: title, second line, small line, logo),
   entered in Settings → Own branding and **deleted automatically** on the chosen day (default: three
   days). Scenes read it through `s.brand` (`title()`, `subtitle()`, `footer()`, `logo()`).
