@@ -10,6 +10,10 @@ import {
   blit,
   bool,
   clamp01,
+  glowStroke,
+  light,
+  mix,
+  saturate,
   mod,
   mood,
   num,
@@ -32,37 +36,74 @@ import { ceilingPart, floorPart, glints } from './parts.ts';
 // ---------------------------------------------------------------------------
 
 /** Soft snow drifts along the bottom of the walls (continuous across them). */
-function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, grow: number): void {
+function drifts(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, grow: number, t = 0): void {
   if (grow <= 0.01) return;
   const base = v.walls.y + v.walls.h;
   const P = v.wrap ? v.wrap.w : 37;
-  const hAt = (x: number) =>
+  const shape = (x: number, layer: number) =>
     grow *
     v.walls.h *
-    (0.045 +
-      0.025 * Math.sin((TAU * 2 * x) / P + 1.3) +
-      0.018 * Math.sin((TAU * 5 * x) / P + 0.4) +
-      0.01 * Math.sin((TAU * 11 * x) / P + 2.2));
-  const gr = g.createLinearGradient(0, v.Y(base - v.walls.h * 0.1), 0, v.Y(base));
-  gr.addColorStop(0, rgba(m.snow, 0.5));
-  gr.addColorStop(1, rgba(m.snow, 0.62));
-  g.fillStyle = gr;
-  g.beginPath();
-  g.moveTo(0, v.Y(base));
-  const step = Math.max(2, s.w / 160);
-  for (let px = 0; px <= s.w + step; px += step) g.lineTo(px, v.Y(base - hAt(v.r.x + px / v.ppm)));
-  g.lineTo(s.w, v.Y(base));
-  g.closePath();
-  g.fill();
-  g.strokeStyle = rgba('#ffffff', 0.55);
-  g.lineWidth = Math.max(1, v.ppm * 0.01);
-  g.beginPath();
-  for (let px = 0; px <= s.w + step; px += step) {
-    const y = v.Y(base - hAt(v.r.x + px / v.ppm));
-    if (px === 0) g.moveTo(px, y);
-    else g.lineTo(px, y);
+    (layer ? 0.065 : 0.045) *
+    (1 +
+      0.55 * Math.sin((TAU * 2 * x) / P + 1.3 + layer * 2.1) +
+      0.4 * Math.sin((TAU * 5 * x) / P + 0.4 + layer) +
+      0.2 * Math.sin((TAU * 11 * x) / P + 2.2 + layer * 0.7));
+  const step = Math.max(2, s.w / 240);
+  const shadow = mix(m.snow, m.bgBottom, 0.62);
+  // two banks of snow: a darker one behind, the near one catching the light on its crest
+  for (const layer of [1, 0]) {
+    const hAt = (x: number) => shape(x, layer) * (layer ? 1 : 0.85);
+    const pts: [number, number][] = [];
+    for (let px = -step; px <= s.w + step; px += step) pts.push([px, v.Y(base - hAt(v.r.x + px / v.ppm))]);
+    const crest = Math.min(...pts.map((p) => p[1]));
+    const gr = g.createLinearGradient(0, crest, 0, v.Y(base));
+    if (layer) {
+      gr.addColorStop(0, rgba(mix(m.snow, m.bgBottom, 0.35), 0.55));
+      gr.addColorStop(1, rgba(shadow, 0.5));
+    } else {
+      gr.addColorStop(0, rgba(m.snow, 0.8));
+      gr.addColorStop(0.35, rgba(mix(m.snow, shadow, 0.35), 0.68));
+      gr.addColorStop(1, rgba(shadow, 0.6));
+    }
+    g.fillStyle = gr;
+    g.beginPath();
+    g.moveTo(-step, v.Y(base) + 2);
+    for (const [x, y] of pts) g.lineTo(x, y);
+    g.lineTo(s.w + step, v.Y(base) + 2);
+    g.closePath();
+    g.fill();
+    // light along the crest: brightest where the bank faces up, soft (no hard outline)
+    g.save();
+    g.clip();
+    g.lineJoin = 'round';
+    for (const [w, a] of [
+      [v.ppm * 0.05, 0.12],
+      [v.ppm * 0.02, 0.22],
+      [v.ppm * 0.006, layer ? 0.25 : 0.55],
+    ] as const) {
+      g.strokeStyle = rgba('#ffffff', a);
+      g.lineWidth = Math.max(1, w);
+      g.beginPath();
+      pts.forEach(([x, y], k) => (k ? g.lineTo(x, y) : g.moveTo(x, y)));
+      g.stroke();
+    }
+    g.restore();
   }
-  g.stroke();
+  // glitter in the snow: tiny crisp points that flash up now and then
+  g.globalCompositeOperation = 'lighter';
+  const cw = 1;
+  for (let c = Math.floor(v.r.x) - 1; c <= Math.ceil(v.r.x + v.r.w); c++) {
+    const key = v.wrap ? mod(c, Math.max(1, Math.round(v.wrap.w))) : c;
+    for (let i = 0; i < 14; i++) {
+      const h = (k: number) => hash01(v.seed * 17 + key * 7919 + i * 104729 + k * 31);
+      const x = c * cw + h(1) * cw;
+      const top = base - shape(x, 0) * 0.85;
+      const y = top + (base - top) * (0.05 + 0.8 * h(2));
+      const flash = Math.pow(0.5 + 0.5 * Math.sin(h(4) * 200 + t * (0.6 + h(5) * 1.4)), 8);
+      light(g, '#ffffff', v.X(x), v.Y(y), v.ppm * 0.004, flash * grow, 0.8);
+    }
+  }
+  g.globalCompositeOperation = 'source-over';
 }
 
 /**
@@ -364,7 +405,7 @@ export const snowfall: SceneModule = canvasScene('snowfall', (g, s, f) => {
   snow(g, s, v, t, snowOf(s, m));
   // the drifts grow with the snow that has fallen
   if (bool(s, 'drifts', true))
-    drifts(g, s, v, m, Math.min(1, snowFallen(t, snowOf(s, m).flow ?? false) / 240));
+    drifts(g, s, v, m, Math.min(1, snowFallen(t, snowOf(s, m).flow ?? false) / 240), t);
   if (v.role === 'main' && str(s, 'build', 'none') === 'snowman') snowman(g, s, v, m, f.time);
 });
 
@@ -475,33 +516,93 @@ function drawTree(
       g.lineTo(a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac);
     }
   };
-  g.lineJoin = 'round';
-  g.lineCap = 'round';
-  g.strokeStyle = rgba(m.main, 0.16);
-  g.lineWidth = lw * 4;
-  path();
-  g.stroke();
-  g.strokeStyle = rgba(m.main, 0.95);
-  g.lineWidth = lw;
-  path();
-  g.stroke();
   if (p >= 1) {
-    // a star on top and a few lights on the branches
-    blit(g, 'star', m.hi, x + lean * h, y - h - lw, lw * 7, 0.6 + 0.4 * Math.sin(t * 1.7 + seed));
-    for (let i = 0; i < tiers * 2; i++) {
+    // once drawn, the tree gets a faint body of light (volume, not a flat outline)
+    g.beginPath();
+    pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py)));
+    g.closePath();
+    const body = g.createLinearGradient(0, y - h, 0, y);
+    body.addColorStop(0, rgba(m.main, 0.1));
+    body.addColorStop(1, rgba(m.deep, 0.04));
+    g.fillStyle = body;
+    g.fill();
+  }
+  glowStroke(g, path, m.main, m.hi, lw * 0.8, 1, 0.9);
+  g.globalCompositeOperation = 'lighter';
+  if (p >= 1) {
+    // a star on top and a few crisp lights on the branches
+    const tw0 = 0.6 + 0.4 * Math.sin(t * 1.7 + seed);
+    blit(g, 'star', m.hi, x + lean * h, y - h - lw, lw * 8, 0.55 * tw0, 0);
+    light(g, m.hi, x + lean * h, y - h - lw, lw * 0.6, tw0, 1.2);
+    for (let i = 0; i < tiers * 3; i++) {
       const hh = hash01(seed * 31 + i * 7);
       const u = 0.18 + hh * 0.72;
       const half = w * (1 - u) * 0.8;
       const lx = x + lean * h * u + (hash01(seed + i * 13) - 0.5) * 2 * half;
       const tw = 0.5 + 0.5 * Math.sin(t * (1 + hh * 2) + i);
-      blit(g, 'dot', m.lights[i % m.lights.length]!, lx, y - h * u, lw * 2.8, 0.5 + 0.5 * tw);
+      light(g, m.lights[i % m.lights.length]!, lx, y - h * u, lw * 0.42, 0.55 + 0.45 * tw, 0.7);
     }
   } else if (total < pts.length - 1) {
     // the "pen": a bright spark where the line is being drawn
     const a = pts[total]!;
     const b = pts[total + 1]!;
-    blit(g, 'dot', m.hi, a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac, lw * 6, 0.9);
+    light(g, m.hi, a[0] + (b[0] - a[0]) * frac, a[1] + (b[1] - a[1]) * frac, lw * 0.9, 1, 1.5);
   }
+  g.globalCompositeOperation = 'source-over';
+}
+
+/**
+ * A crescent moon made of two true circles: the lit sickle is the part of the moon's disc that
+ * the shadow disc does not cover, so its edges are perfectly round and its horns end in fine
+ * points (no corners). A faint earthshine shows the rest of the disc; a soft halo around it.
+ */
+function drawMoon(g: CanvasRenderingContext2D, mx: number, my: number, r: number, a: number, m: Mood, lw: number): void {
+  if (a <= 0.01) return;
+  g.globalCompositeOperation = 'lighter';
+  blit(g, 'glow', m.accent, mx, my, r * 6, 0.22 * a);
+  blit(g, 'glow', m.hi, mx, my, r * 2.4, 0.18 * a);
+  g.globalCompositeOperation = 'source-over';
+  // earthshine: the dark part of the moon, just visible
+  g.beginPath();
+  g.arc(mx, my, r, 0, TAU);
+  g.fillStyle = rgba(m.hi, 0.018 * a);
+  g.fill();
+  // the shadow disc: offset towards the upper left, slightly larger
+  const d = r * 0.52;
+  const sAng = Math.PI + 0.35;
+  const sx = mx + Math.cos(sAng) * d;
+  const sy = my + Math.sin(sAng) * d;
+  const r2 = r * 1.02;
+  // intersection of the two circles (angles on the moon's own circle)
+  const cosA = (r * r + d * d - r2 * r2) / (2 * r * d);
+  const half = Math.acos(Math.max(-1, Math.min(1, cosA)));
+  const a0 = sAng + half;
+  const a1 = sAng - half + TAU;
+  // the same points seen from the shadow disc's centre
+  const p0 = [mx + Math.cos(a0) * r, my + Math.sin(a0) * r] as const;
+  const p1 = [mx + Math.cos(a1) * r, my + Math.sin(a1) * r] as const;
+  const b0 = Math.atan2(p0[1] - sy, p0[0] - sx);
+  const b1 = Math.atan2(p1[1] - sy, p1[0] - sx);
+  const sickle = () => {
+    g.beginPath();
+    g.arc(mx, my, r, a0, a1, false);
+    g.arc(sx, sy, r2, b1, b0, true);
+    g.closePath();
+  };
+  sickle();
+  const body = g.createRadialGradient(mx + r * 0.5, my + r * 0.1, r * 0.1, mx, my, r * 1.05);
+  body.addColorStop(0, rgba('#ffffff', 0.98 * a));
+  body.addColorStop(0.55, rgba(m.hi, 0.95 * a));
+  body.addColorStop(1, rgba(m.main, 0.85 * a));
+  g.fillStyle = body;
+  g.fill();
+  // a fine bright rim along the outer edge only
+  g.beginPath();
+  g.arc(mx, my, r, a0 + 0.05, a1 - 0.05, false);
+  g.strokeStyle = rgba('#ffffff', 0.55 * a);
+  g.lineWidth = Math.max(1, lw * 0.35);
+  g.lineCap = 'round';
+  g.stroke();
 }
 
 export const goldenLandscape: SceneModule = canvasScene('goldenLandscape', (g, s, f) => {
@@ -521,14 +622,7 @@ export const goldenLandscape: SceneModule = canvasScene('goldenLandscape', (g, s
     const my = v.Y(v.main.y + v.main.h * 0.2);
     const mr = v.main.h * 0.07 * v.ppm;
     const a = smooth(0.5, 3.5, f.time);
-    blit(g, 'glow', m.accent, mx, my, mr * 4, 0.5 * a);
-    g.strokeStyle = rgba(m.hi, 0.9 * a);
-    g.lineWidth = lw * 1.2;
-    g.beginPath();
-    g.arc(mx, my, mr, -Math.PI * 0.55, Math.PI * 0.55, false);
-    g.arc(mx - mr * 0.45, my, mr * 0.85, Math.PI * 0.45, -Math.PI * 0.45, true);
-    g.closePath();
-    g.stroke();
+    drawMoon(g, mx, my, mr, a, m, lw);
   }
   // three ridges, far to near, each a gold line with a faint shade below
   const step = Math.max(2, s.w / 220);
@@ -556,30 +650,34 @@ export const goldenLandscape: SceneModule = canvasScene('goldenLandscape', (g, s
     }
     if (open) g.lineTo(s.w + step, s.h);
     g.fill();
-    for (const [lwk, a] of [
-      [5, 0.08],
-      [2.2, 0.25],
-      [1, 1],
-    ] as const) {
-      g.strokeStyle = rgba(m.main, a * alpha);
-      g.lineWidth = lw * lwk * (i === 0 ? 1 : 0.8);
-      g.beginPath();
-      let pen = false;
-      for (const [px, y, on] of pts) {
-        if (on) {
-          if (pen) g.lineTo(px, y);
-          else g.moveTo(px, y);
-          pen = true;
-        } else pen = false;
-      }
-      g.stroke();
-    }
+    glowStroke(
+      g,
+      () => {
+        g.beginPath();
+        let pen = false;
+        for (const [px, y, on] of pts) {
+          if (on) {
+            if (pen) g.lineTo(px, y);
+            else g.moveTo(px, y);
+            pen = true;
+          } else pen = false;
+        }
+      },
+      m.main,
+      m.hi,
+      lw * (i === 0 ? 0.9 : 0.7),
+      alpha,
+      1,
+    );
     // the pen at both ends of the growing line
     if (i === 0 && reach < v.walls.w + v.main.w) {
       const c = v.main.x + v.main.w / 2;
       for (const sd of [-1, 1]) {
-        for (const x of v.xs(c + sd * reach, 0.3))
-          blit(g, 'dot', m.hi, v.X(x), v.Y(ridgeY(v, 0, x)), lw * 9, 0.95);
+        for (const x of v.xs(c + sd * reach, 0.3)) {
+          g.globalCompositeOperation = 'lighter';
+          light(g, m.hi, v.X(x), v.Y(ridgeY(v, 0, x)), lw * 1.2, 1, 2);
+          g.globalCompositeOperation = 'source-over';
+        }
       }
     }
   }
@@ -651,17 +749,24 @@ export function bokehLayer(
       const x = c * cw + h(3) * cw + Math.sin(t * 0.3 + h(4) * TAU) * 0.15;
       if (x < v.r.x - 1 || x > v.r.x + v.r.w + 1 || y < v.r.y - 1 || y > v.r.y + v.r.h + 1) continue;
       const rad = (0.06 + depth * depth * 0.34) * v.ppm * size;
-      const breathe = 0.6 + 0.4 * Math.sin(t * (0.5 + h(5)) + h(6) * TAU);
+      const breathe = 0.72 + 0.28 * Math.sin(t * (0.5 + h(5)) + h(6) * TAU);
       const edge = smooth(0, 0.1, (y - top) / span) * (1 - smooth(0.9, 1, (y - top) / span));
-      blit(
-        g,
-        'bokeh',
-        m.lights[Math.floor(h(7) * m.lights.length)]!,
-        v.X(x),
-        v.Y(y),
-        rad,
-        (0.35 + 0.65 * (1 - depth)) * breathe * edge * alpha,
-      );
+      const col = saturate(m.lights[Math.floor(h(7) * m.lights.length)]!, 0.9 + h(9) * 0.8);
+      // depth of field: far lights are nearly in focus (small, with a crisp core), near ones
+      // large, soft and faint
+      const a = (0.3 + 0.7 * (1 - depth)) * breathe * edge * alpha;
+      blit(g, 'bokeh', col, v.X(x), v.Y(y), rad, Math.min(1, a * (1.5 - 0.6 * depth)));
+      if (depth < 0.3) light(g, col, v.X(x), v.Y(y), v.ppm * 0.006 * size, a * (1 - depth / 0.3), 0.5);
+    }
+    // in-focus sparkle: tiny sharp points between the soft discs (the plane the lens is on)
+    for (let i = 0; i < n * 2; i++) {
+      const h = (k: number) => hash01(v.seed * 13 + key * 6151 + i * 92821 + k * 49157);
+      const y = top + mod(h(2) * span - t * 0.025 * span, span);
+      const x = c * cw + h(3) * cw + Math.sin(t * 0.2 + h(4) * TAU) * 0.08;
+      if (x < v.r.x - 0.2 || x > v.r.x + v.r.w + 0.2 || y < v.r.y - 0.2 || y > v.r.y + v.r.h + 0.2) continue;
+      const edge = smooth(0, 0.1, (y - top) / span) * (1 - smooth(0.9, 1, (y - top) / span));
+      const tw = Math.pow(0.5 + 0.5 * Math.sin(t * (0.8 + h(5) * 1.6) + h(6) * TAU), 2);
+      light(g, m.lights[Math.floor(h(7) * m.lights.length)]!, v.X(x), v.Y(y), v.ppm * (0.005 + h(8) * 0.006), 0.9 * tw * edge * alpha, 0.6);
     }
   }
   g.globalCompositeOperation = 'source-over';
@@ -672,7 +777,7 @@ export const bokehLights: SceneModule = canvasScene('bokehLights', (g, s, f) => 
   const m = mood(s);
   const t = f.time * speedOf(s) * 0.6;
   background(g, s, v, m, 0.7);
-  bokehLayer(g, s, v, m, t, 1.3 * num(s, 'density', 1) * (0.5 + 0.5 * s.quality), num(s, 'size', 1));
+  bokehLayer(g, s, v, m, t, 1.9 * num(s, 'density', 1) * (0.5 + 0.5 * s.quality), num(s, 'size', 1));
   if (v.role === 'ground') glints(g, s, v, m, t, 2);
   snow(g, s, v, f.time * speedOf(s), { ...snowOf(s, m, 0.4), near: false });
 });
