@@ -30,8 +30,10 @@ import {
   type View,
 } from '../kit.ts';
 import { ceilingPart, floorPart, glints } from './parts.ts';
-import { allReady, anyFailed, groundAt, lightSpots, object, panoU, panorama, preload, profileOf } from '../images.ts';
+import { allReady, anyFailed, groundAt, lightSpots, object, panoU, panorama, preload, profileOf, use } from '../images.ts';
 import skyUrl from '../../assets/landscape/land_sky.webp';
+import FOREST from '../../assets/snowfall/forest_moon.webp';
+import HILLS from '../../assets/snowfall/snow_hills.webp';
 import farUrl from '../../assets/landscape/land_hills_far.webp';
 import nearUrl from '../../assets/landscape/land_hills_near.webp';
 import moonUrl from '../../assets/landscape/moon_crescent.webp';
@@ -409,12 +411,21 @@ export const snowfall: SceneModule = canvasScene('snowfall', (g, s, f) => {
     return;
   }
   if (v.role === 'ceiling') return ceilingPart(g, s, v, m, t);
-  background(g, s, v, m);
-  if (bool(s, 'stars', true)) stars(g, s, v, m, t, 0.8, 0.45);
+  const grown = Math.min(1, snowFallen(t, snowOf(s, m).flow ?? false) / 240);
+  // look "images": the snowy forest by night as a slow panorama, a sparkling snow bank in front
+  // that rises with the snow that has fallen (each picture falls back to the drawn version)
+  const forest = !!use(FOREST);
+  if (forest) panorama(g, v, FOREST, v.walls.y, v.walls.h * 1.0, t * 0.008);
+  else background(g, s, v, m);
+  if (bool(s, 'stars', true)) stars(g, s, v, m, t, forest ? 0.35 : 0.8, 0.45);
   snow(g, s, v, t, snowOf(s, m));
-  // the drifts grow with the snow that has fallen
-  if (bool(s, 'drifts', true))
-    drifts(g, s, v, m, Math.min(1, snowFallen(t, snowOf(s, m).flow ?? false) / 240), t);
+  if (bool(s, 'drifts', true)) {
+    if (use(HILLS)) {
+      const hM = v.walls.h * 0.3;
+      const top = v.walls.y + v.walls.h - hM * (0.55 + 0.45 * grown);
+      panorama(g, v, HILLS, top, hM, -t * 0.012);
+    } else drifts(g, s, v, m, grown, t);
+  }
   if (v.role === 'main' && str(s, 'build', 'none') === 'snowman') snowman(g, s, v, m, f.time);
 });
 
