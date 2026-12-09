@@ -671,14 +671,33 @@ function Branding({ L }: { L: Tr }) {
           </div>
         </div>
       )}
-      {b?.logos?.some((l) => l.kind !== 'frame') && (
+      {b?.logos?.some((l) => l.kind === 'ornament') && (
+        <div>
+          <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
+            {L(
+              'Highlights the scenes show now and then (e.g. the logo bauble)',
+              'Highlights, die Szenen ab und zu zeigen (z. B. Logo-Kugel)',
+            )}
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {b.logos
+              .filter((l) => l.kind === 'ornament')
+              .map((l) => (
+                <div key={l.id} className="chip" style={{ padding: 6, minHeight: 64, background: '#000' }} title={l.name}>
+                  <LogoThumb id={l.id} />
+                </div>
+              ))}
+          </div>
+        </div>
+      )}
+      {b?.logos?.some((l) => (l.kind ?? 'logo') === 'logo') && (
         <div>
           <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
             {L('Logo shown', 'Gezeigtes Logo')}
           </div>
           <div className="row" style={{ flexWrap: 'wrap' }}>
             {b.logos
-              .filter((l) => l.kind !== 'frame')
+              .filter((l) => (l.kind ?? 'logo') === 'logo')
               .map((l) => (
                 <div key={l.id} className="stack" style={{ gap: 4, alignItems: 'center' }}>
                   <button

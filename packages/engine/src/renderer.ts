@@ -810,6 +810,15 @@ export class StageRenderer {
       const img = b?.logoId ? (this.logoImage?.(b.logoId) ?? null) : null;
       return img ? { img, aspect: b?.logoAspect ?? 1 } : null;
     },
+    ornaments: () => {
+      const out: { img: CanvasImageSource; aspect: number }[] = [];
+      for (const l of this.state?.brand?.logos ?? []) {
+        if (l.kind !== 'ornament') continue;
+        const img = this.logoImage?.(l.id) ?? null;
+        if (img) out.push({ img, aspect: l.aspect });
+      }
+      return out;
+    },
   };
   private embedsNow: EmbedSlot[] = [];
   private embedsNext: EmbedSlot[] = [];

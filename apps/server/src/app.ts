@@ -505,7 +505,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       if (pkg.version > 1)
         app.log.warn({ version: pkg.version }, 'newer show package – unknown parts skipped');
       const skipped: string[] = [];
-      const logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' }[] = [];
+      const logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' | 'ornament' }[] = [];
       for (const l of pkg.logos ?? []) {
         const e = entries.get(l.file);
         if (!e) {

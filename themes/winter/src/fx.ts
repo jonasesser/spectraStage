@@ -798,26 +798,50 @@ function deliveryText(
 ): void {
   g.textAlign = 'center';
   g.textBaseline = 'middle';
-  const midX = contX + contW * 0.47;
-  const fs1 = H * 0.2;
-  g.font = `700 ${fs1}px ${SERIF}`;
-  const tg = g.createLinearGradient(0, contY + H * 0.25, 0, contY + H * 0.5);
+  const midX = contX + contW * 0.44;
+  // the wish: as big as it fits; too long for one line → two lines (never squeezed or cut)
+  const text = wish || defaultWish();
+  const maxW = contW * 0.7;
+  const serif = (px: number) => `700 ${px}px ${SERIF}`;
+  let lines = [text];
+  let fs1 = fitFont(g, text, serif, H * 0.2, maxW);
+  if (fs1 < H * 0.15) {
+    const words = text.split(' ');
+    if (words.length > 1) {
+      let best = 1;
+      let bestD = Infinity;
+      for (let i = 1; i < words.length; i++) {
+        const d = Math.abs(words.slice(0, i).join(' ').length - words.slice(i).join(' ').length);
+        if (d < bestD) {
+          bestD = d;
+          best = i;
+        }
+      }
+      const two = [words.slice(0, best).join(' '), words.slice(best).join(' ')];
+      const longer = two[0]!.length >= two[1]!.length ? two[0]! : two[1]!;
+      const f2 = fitFont(g, longer, serif, H * 0.15, maxW);
+      if (f2 > fs1) {
+        lines = two;
+        fs1 = f2;
+      }
+    }
+  }
+  g.font = serif(fs1);
+  const tg = g.createLinearGradient(0, contY + H * 0.2, 0, contY + H * 0.5);
   tg.addColorStop(0, c.hi);
   tg.addColorStop(1, c.main);
   g.fillStyle = tg;
-  g.fillText(wish || defaultWish(), midX, contY + H * 0.36, contW * 0.6);
-  g.font = `italic 600 ${H * 0.15}px ${SERIF}`;
+  const wy = contY + H * (lines.length > 1 ? 0.3 : 0.36);
+  lines.forEach((ln, i) => g.fillText(ln, midX, wy + (i - (lines.length - 1) / 2) * fs1 * 1.1));
+  const from = name ? `${fxLang === 'en' ? 'from' : 'von'} ${name}` : fxLang === 'en' ? 'to everyone' : 'an alle';
+  const fs2 = fitFont(g, from, (px) => `italic 600 ${px}px ${SERIF}`, H * 0.15, maxW);
+  g.font = `italic 600 ${fs2}px ${SERIF}`;
   g.fillStyle = rgba(c.hi, 0.95);
-  g.fillText(
-    name ? `${fxLang === 'en' ? 'from' : 'von'} ${name}` : fxLang === 'en' ? 'to everyone' : 'an alle',
-    midX,
-    contY + H * 0.6,
-    contW * 0.6,
-  );
+  g.fillText(from, midX, contY + H * 0.62);
   g.font = `700 ${H * 0.065}px ${SANS}`;
   (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(H * 0.02).toFixed(1)}px`;
   g.fillStyle = rgba(c.main, 0.8);
-  g.fillText('EXPRESS · CHRISTMAS DELIVERY', midX, contY + H * 0.8, contW * 0.6);
+  g.fillText('EXPRESS · CHRISTMAS DELIVERY', midX, contY + H * 0.82, maxW);
   (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '0px';
 
 }

@@ -684,8 +684,11 @@ export const SessionStateSchema = z.object({
             name: z.string().max(60),
             aspect: z.number().min(0.05).max(20),
             pkg: z.string().max(60).optional(),
-            /** 'frame': a full-picture overlay (logo placed in a 16:9 picture, transparent around). */
-            kind: z.enum(['logo', 'frame']).optional(),
+            /**
+             * 'frame': a full-picture overlay (logo placed in a 16:9 picture, transparent around);
+             * 'ornament': a company picture scenes show now and then (e.g. a logo bauble).
+             */
+            kind: z.enum(['logo', 'frame', 'ornament']).optional(),
           }),
         )
         .max(24)

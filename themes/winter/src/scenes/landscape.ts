@@ -30,8 +30,39 @@ import {
   type View,
 } from '../kit.ts';
 import { ceilingPart, floorPart, glints } from './parts.ts';
-import { allReady, anyFailed, groundAt, lightSpots, object, panoU, panorama, preload, profileOf, use } from '../images.ts';
+import { allReady, anyFailed, groundAt, lightSpots, object, panoU, panorama, preload, profileOf, sized, use } from '../images.ts';
 import skyUrl from '../../assets/landscape/land_sky.webp';
+import BAUBLE_00 from '../../assets/baubles/bauble_00.webp';
+import BAUBLE_01 from '../../assets/baubles/bauble_01.webp';
+import BAUBLE_02 from '../../assets/baubles/bauble_02.webp';
+import BAUBLE_03 from '../../assets/baubles/bauble_03.webp';
+import BAUBLE_04 from '../../assets/baubles/bauble_04.webp';
+import BAUBLE_05 from '../../assets/baubles/bauble_05.webp';
+import BAUBLE_06 from '../../assets/baubles/bauble_06.webp';
+import BAUBLE_07 from '../../assets/baubles/bauble_07.webp';
+import BAUBLE_08 from '../../assets/baubles/bauble_08.webp';
+import BAUBLE_09 from '../../assets/baubles/bauble_09.webp';
+import BAUBLE_10 from '../../assets/baubles/bauble_10.webp';
+import BAUBLE_11 from '../../assets/baubles/bauble_11.webp';
+import BAUBLE_12 from '../../assets/baubles/bauble_12.webp';
+import BAUBLE_13 from '../../assets/baubles/bauble_13.webp';
+import BAUBLE_14 from '../../assets/baubles/bauble_14.webp';
+import BAUBLE_15 from '../../assets/baubles/bauble_15.webp';
+import BAUBLE_16 from '../../assets/baubles/bauble_16.webp';
+import BAUBLE_17 from '../../assets/baubles/bauble_17.webp';
+import BAUBLE_18 from '../../assets/baubles/bauble_18.webp';
+import BAUBLE_19 from '../../assets/baubles/bauble_19.webp';
+import BAUBLE_20 from '../../assets/baubles/bauble_20.webp';
+import BAUBLE_21 from '../../assets/baubles/bauble_21.webp';
+import BAUBLE_22 from '../../assets/baubles/bauble_22.webp';
+import BAUBLE_23 from '../../assets/baubles/bauble_23.webp';
+import BAUBLE_24 from '../../assets/baubles/bauble_24.webp';
+import BAUBLE_25 from '../../assets/baubles/bauble_25.webp';
+import BAUBLE_26 from '../../assets/baubles/bauble_26.webp';
+import BAUBLE_27 from '../../assets/baubles/bauble_27.webp';
+import BAUBLE_28 from '../../assets/baubles/bauble_28.webp';
+import BAUBLE_29 from '../../assets/baubles/bauble_29.webp';
+import BAUBLE_30 from '../../assets/baubles/bauble_30.webp';
 import FOREST from '../../assets/snowfall/forest_moon.webp';
 import HILLS from '../../assets/snowfall/snow_hills.webp';
 import farUrl from '../../assets/landscape/land_hills_far.webp';
@@ -942,6 +973,8 @@ export const bokehLights: SceneModule = canvasScene('bokehLights', (g, s, f) => 
 // Christmas baubles hanging from the top of the walls
 // ---------------------------------------------------------------------------
 
+const BAUBLES = [BAUBLE_00, BAUBLE_01, BAUBLE_02, BAUBLE_03, BAUBLE_04, BAUBLE_05, BAUBLE_06, BAUBLE_07, BAUBLE_08, BAUBLE_09, BAUBLE_10, BAUBLE_11, BAUBLE_12, BAUBLE_13, BAUBLE_14, BAUBLE_15, BAUBLE_16, BAUBLE_17, BAUBLE_18, BAUBLE_19, BAUBLE_20, BAUBLE_21, BAUBLE_22, BAUBLE_23, BAUBLE_24, BAUBLE_25, BAUBLE_26, BAUBLE_27, BAUBLE_28, BAUBLE_29, BAUBLE_30];
+
 interface Bauble {
   x: number;
   len: number;
@@ -949,6 +982,8 @@ interface Bauble {
   color: number;
   star: boolean;
   ph: number;
+  /** Which photo bauble (look "images"). */
+  pic: number;
 }
 
 function baubleCell(v: View, key: number, cw: number): Bauble[] {
@@ -963,6 +998,7 @@ function baubleCell(v: View, key: number, cw: number): Bauble[] {
       color: Math.floor(h(4) * 3),
       star: h(5) < 0.15,
       ph: h(6) * TAU,
+      pic: Math.floor(h(7) * BAUBLES.length),
     });
   }
   return out;
@@ -1009,6 +1045,111 @@ function drawBauble(
   blit(g, 'glow', col, x, y, r * 2.4, 0.35);
 }
 
+/** A photo bauble (look "images") hanging from its ring, swinging with the string. */
+/** Draws a bauble picture (hook at the top, ball at the bottom) hanging at x,y. */
+function baublePicture(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  ang: number,
+  src: CanvasImageSource,
+  aspect: number,
+  m: Mood,
+  t: number,
+  ph: number,
+  alpha = 1,
+): void {
+  // photo baubles are worth seeing: a little bigger than the drawn ones
+  const w = r * 2.9;
+  const h = w / aspect;
+  // the ball's middle sits half a width above the bottom of the picture
+  const top = y - (h - w / 2);
+  g.save();
+  g.globalAlpha *= alpha;
+  blit(g, 'glow', m.main, x, y, r * 3.4, 0.2);
+  g.save();
+  g.translate(x, top);
+  g.rotate(-ang);
+  g.drawImage(src, -w / 2, 0, w, h);
+  g.restore();
+  // a glint wandering over the glass
+  const a = 0.5 + 0.5 * Math.sin(t * 0.9 + ph);
+  g.globalCompositeOperation = 'lighter';
+  blit(g, 'star', m.hi, x - w * (0.1 + 0.15 * a), y - w * 0.22, w * 0.17, 0.35 * Math.pow(a, 3));
+  g.restore();
+}
+
+function photoBauble(
+  g: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  ang: number,
+  url: string,
+  m: Mood,
+  t: number,
+  ph: number,
+  alpha = 1,
+): boolean {
+  const img = use(url);
+  if (!img) return false;
+  const aspect = img.naturalWidth / img.naturalHeight;
+  baublePicture(g, x, y, r, ang, sized(url, (r * 2.9) / aspect), aspect, m, t, ph, alpha);
+  return true;
+}
+
+/** A package picture scaled down once for its drawn height (crisp, no per-frame downscale). */
+const scaledPics = new WeakMap<object, Map<number, HTMLCanvasElement>>();
+function scaledPic(src: CanvasImageSource, aspect: number, h: number): CanvasImageSource {
+  const ih = (src as { height?: number }).height ?? 0;
+  if (!ih || h >= ih * 0.8 || typeof document === 'undefined') return src;
+  const key = Math.round(Math.pow(2, Math.round(Math.log2(Math.max(8, h)) * 8) / 8));
+  let m = scaledPics.get(src as object);
+  if (!m) scaledPics.set(src as object, (m = new Map()));
+  let c = m.get(key);
+  if (!c) {
+    if (m.size > 6) m.clear();
+    c = document.createElement('canvas');
+    c.height = key;
+    c.width = Math.max(1, Math.round(key * aspect));
+    const cg = c.getContext('2d')!;
+    cg.imageSmoothingQuality = 'high';
+    cg.drawImage(src, 0, 0, c.width, c.height);
+    m.set(key, c);
+  }
+  return c;
+}
+
+/** Seconds between two appearances of the company bauble, and how long it stays. */
+const HL_PERIOD = 90;
+const HL_FROM = 25;
+const HL_TO = 47;
+
+/**
+ * The company bauble from the show package (never in the theme): now and then the biggest
+ * bauble of one cell on the main wall turns into it for a while and back – a highlight, not
+ * a pattern. Same on every projector (world position and show time only).
+ */
+function highlight(
+  s: DrawState,
+  v: View,
+  t: number,
+  cw: number,
+  ring: number,
+): { key: number; src: CanvasImageSource; aspect: number; a: number } | null {
+  const orn = s.brand?.ornaments?.() ?? [];
+  if (!orn.length) return null;
+  const k = Math.floor(t / HL_PERIOD);
+  const u = t - k * HL_PERIOD;
+  const a = smooth(HL_FROM, HL_FROM + 2.5, u) * (1 - smooth(HL_TO - 2.5, HL_TO, u));
+  if (a <= 0) return null;
+  const x = v.main.x + v.main.w * (0.25 + 0.5 * hash01(k * 977 + 5));
+  const c = Math.floor(x / cw);
+  const o = orn[k % orn.length]!;
+  return { key: ring ? mod(c, ring) : c, src: o.img, aspect: o.aspect, a };
+}
+
 export const baubles: SceneModule = canvasScene('baubles', (g, s, f) => {
   const v = view(s);
   const m = mood(s);
@@ -1049,6 +1190,7 @@ export const baubles: SceneModule = canvasScene('baubles', (g, s, f) => {
   }
   // the baubles: pendulums, longer strings swing slower
   const cache = memo(s, `baub:${v.seed}:${cw.toFixed(3)}`, () => new Map<number, Bauble[]>());
+  const hl = highlight(s, v, t, cw, ring);
   for (let c = c0; c <= c1; c++) {
     const key = ring ? mod(c, ring) : c;
     let list = cache.get(key);
@@ -1056,6 +1198,7 @@ export const baubles: SceneModule = canvasScene('baubles', (g, s, f) => {
       list = baubleCell(v, key, cw);
       cache.set(key, list);
     }
+    const big = hl && hl.key === key ? list.reduce((p, q) => (q.r > p.r ? q : p)) : null;
     for (const b of list) {
       const hx = c * cw + b.x;
       const hy = top + sag * 4 * (b.x / cw) * (1 - b.x / cw);
@@ -1071,7 +1214,18 @@ export const baubles: SceneModule = canvasScene('baubles', (g, s, f) => {
       g.lineTo(v.X(bx), v.Y(by - b.r));
       g.stroke();
       const col = cols[b.color]!;
-      if (b.star) {
+      if (hl && b === big) {
+        // the company bauble: fades in over this one, a little bigger (it is the highlight)
+        const r = b.r * v.ppm * (1 + 0.45 * hl.a);
+        if (hl.a < 1 && !photoBauble(g, v.X(bx), v.Y(by), b.r * v.ppm, ang, BAUBLES[b.pic % BAUBLES.length]!, m, t, b.ph, 1 - hl.a)) {
+          g.save();
+          g.globalAlpha = 1 - hl.a;
+          drawBauble(g, v.X(bx), v.Y(by), b.r * v.ppm, col, m, t, b.ph);
+          g.restore();
+        }
+        const src = scaledPic(hl.src, hl.aspect, (r * 2.9) / hl.aspect);
+        baublePicture(g, v.X(bx), v.Y(by), r, ang, src, hl.aspect, m, t, b.ph, hl.a);
+      } else if (b.star) {
         // a gold line star turning slowly
         const R = b.r * 1.3 * v.ppm;
         const cx = v.X(bx);
@@ -1090,7 +1244,8 @@ export const baubles: SceneModule = canvasScene('baubles', (g, s, f) => {
         g.lineWidth = lw * 1.6;
         g.stroke();
         blit(g, 'glow', m.main, cx, cy, R * 2, 0.4);
-      } else drawBauble(g, v.X(bx), v.Y(by), b.r * v.ppm, col, m, t, b.ph);
+      } else if (!photoBauble(g, v.X(bx), v.Y(by), b.r * v.ppm, ang, BAUBLES[b.pic % BAUBLES.length]!, m, t, b.ph))
+        drawBauble(g, v.X(bx), v.Y(by), b.r * v.ppm, col, m, t, b.ph);
     }
   }
 });

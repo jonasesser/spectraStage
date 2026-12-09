@@ -381,7 +381,7 @@ export class Hub {
     sessionId: string,
     pkg: {
       brand?: { title?: string; subtitle?: string; footer?: string; until?: number; activeLogo?: string };
-      logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' }[];
+      logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' | 'ornament' }[];
       frame?: string;
       videos: { id: string; pkg: string; name: string; sec: number; key?: 'none' | 'green' | 'black' }[];
       playlists?: Playlist[];
@@ -406,13 +406,13 @@ export class Hub {
     });
     b.logos = [
       ...keep,
-      ...pkg.logos.map((l) => ({ id: l.id, name: l.name, aspect: l.aspect, pkg: l.pkg })),
+      ...pkg.logos.map((l) => ({ id: l.id, name: l.name, aspect: l.aspect, pkg: l.pkg, ...(l.kind ? { kind: l.kind } : {}) })),
     ].slice(-16);
     if (pkg.brand?.title !== undefined) b.title = pkg.brand.title;
     if (pkg.brand?.subtitle !== undefined) b.subtitle = pkg.brand.subtitle;
     if (pkg.brand?.footer !== undefined) b.footer = pkg.brand.footer;
     if (pkg.brand?.until) b.until = Math.min(now + 30 * 86400_000, Math.max(now + 3600_000, pkg.brand.until));
-    const plain = pkg.logos.filter((l) => l.kind !== 'frame');
+    const plain = pkg.logos.filter((l) => (l.kind ?? 'logo') === 'logo');
     const active =
       plain.find((l) => l.pkg === pkg.brand?.activeLogo) ??
       (b.logoId && b.logos.some((l) => l.id === b.logoId) ? null : plain[0]);

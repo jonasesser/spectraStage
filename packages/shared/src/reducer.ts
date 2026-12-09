@@ -704,7 +704,7 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       b.logos = (b.logos ?? []).filter((l) => l.id !== id);
       if (b.frameId === id) b.frameId = null;
       if (b.logoId === id) {
-        const next = b.logos.find((l) => l.kind !== 'frame');
+        const next = b.logos.find((l) => (l.kind ?? 'logo') === 'logo');
         b.logoId = next?.id ?? null;
         if (next) b.logoAspect = next.aspect;
         else delete b.logoAspect;
