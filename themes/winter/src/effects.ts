@@ -4,6 +4,8 @@
  */
 import type { ActorModule, EffectDrawInfo, EffectModule } from '@spectrastage/engine';
 import { hash01, TAU } from '@spectrastage/engine';
+import SLEIGH_IMG from '../assets/fx/sleigh_reindeer.webp';
+import { sized, use } from './images.ts';
 import { blit, clamp01, easeOut, light, MOODS, rgba, smooth, streak } from './kit.ts';
 
 const GOLD = MOODS.gold!;
@@ -396,6 +398,19 @@ const sleigh: ActorModule = {
     }
     blit(g, 'glow', M.hi, 0, 0, s * 2.2, 0.16);
     g.restore();
+
+    // the photo sleigh with four reindeer (look "images"): it rides gently up and down
+    const img = use(SLEIGH_IMG);
+    if (img) {
+      g.save();
+      face(g, pose.angle, 0.2);
+      const len = s * 4.2;
+      const hh = (len * img.naturalHeight) / img.naturalWidth;
+      const bob = Math.sin(t * 2.2 + info.seed) * s * 0.04;
+      g.drawImage(sized(SLEIGH_IMG, hh), -s * 1.25, -hh * 0.6 + bob, len, hh);
+      g.restore();
+      return;
+    }
 
     g.save();
     face(g, pose.angle, 0.2);

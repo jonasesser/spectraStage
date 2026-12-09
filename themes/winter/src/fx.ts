@@ -7,6 +7,8 @@ import type { CardColors } from './card.ts';
 import { createRng, GUEST_FX_IDS, type GuestFxId } from '@spectrastage/shared';
 import { effects } from './effects.ts';
 import { fitFont } from './kit.ts';
+import { sized, use } from './images.ts';
+import TRUCK from '../assets/fx/truck_christmas.webp';
 
 export const GUEST_FX = GUEST_FX_IDS;
 export type GuestFx = GuestFxId;
@@ -783,6 +785,196 @@ function wheel(
   g.stroke();
 }
 
+/** The greeting printed on the side of the container (drawn and photo lorry alike). */
+function deliveryText(
+  g: CanvasRenderingContext2D,
+  c: CardColors,
+  name: string,
+  wish: string,
+  contX: number,
+  contY: number,
+  contW: number,
+  H: number,
+): void {
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const midX = contX + contW * 0.47;
+  const fs1 = H * 0.2;
+  g.font = `700 ${fs1}px ${SERIF}`;
+  const tg = g.createLinearGradient(0, contY + H * 0.25, 0, contY + H * 0.5);
+  tg.addColorStop(0, c.hi);
+  tg.addColorStop(1, c.main);
+  g.fillStyle = tg;
+  g.fillText(wish || defaultWish(), midX, contY + H * 0.36, contW * 0.6);
+  g.font = `italic 600 ${H * 0.15}px ${SERIF}`;
+  g.fillStyle = rgba(c.hi, 0.95);
+  g.fillText(
+    name ? `${fxLang === 'en' ? 'from' : 'von'} ${name}` : fxLang === 'en' ? 'to everyone' : 'an alle',
+    midX,
+    contY + H * 0.6,
+    contW * 0.6,
+  );
+  g.font = `700 ${H * 0.065}px ${SANS}`;
+  (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(H * 0.02).toFixed(1)}px`;
+  g.fillStyle = rgba(c.main, 0.8);
+  g.fillText('EXPRESS · CHRISTMAS DELIVERY', midX, contY + H * 0.8, contW * 0.6);
+  (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '0px';
+
+}
+
+/** "ZUGESTELLT ✓": a rubber stamp lands on the container while it stands. */
+function deliveryStamp(
+  g: CanvasRenderingContext2D,
+  c: CardColors,
+  t: number,
+  dur: number,
+  TIN: number,
+  TOUT: number,
+  contX: number,
+  contY: number,
+  contW: number,
+  H: number,
+): void {
+  const st = clamp01((t - (TIN + 0.4)) / 0.25);
+  const gone = t > dur - TOUT ? 1 : 0;
+  if (st > 0 && !gone) {
+    g.save();
+    g.translate(contX + contW * 0.87, contY + H * 0.5);
+    g.rotate(-0.22);
+    const s2 = 1.7 - 0.7 * st;
+    g.scale(s2, s2);
+    g.globalAlpha = Math.min(1, st * 1.5);
+    const sw = H * 0.42;
+    const sh2 = H * 0.17;
+    g.strokeStyle = '#43d17a';
+    g.lineWidth = H * 0.018;
+    roundRectPath(g, -sw / 2, -sh2 / 2, sw, sh2, H * 0.02);
+    g.stroke();
+    g.fillStyle = '#43d17a';
+    g.font = `800 ${H * 0.075}px ${SANS}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText('ZUGESTELLT ✓', 0, H * 0.005, sw * 0.88);
+    g.restore();
+    if (st >= 1)
+      sparks(
+        g,
+        contX + contW * 0.87,
+        contY + H * 0.5,
+        H * 0.9,
+        (t - (TIN + 0.65)) / 1.1,
+        [c.main, '#43d17a', '#ffffff'],
+        9,
+        30,
+        0.2,
+      );
+  }
+}
+
+// The photo lorry (look "images"): measured in the picture's own pixels (1678 × 811).
+const TR = {
+  w: 1678,
+  h: 811,
+  wheels: [264, 452, 1427] as const,
+  axle: 717,
+  rim: 58,
+  tyre: 92,
+  box: { x: 14, y: 210, w: 1206, h: 386 },
+  head: [1660, 672] as const,
+  stack: [1247, 150] as const,
+  // the bulbs of the fairy lights and the tree on the roof
+  bulbs: [
+    [1407, 30, '#f5d465'], [1421, 64, '#eed890'], [1378, 89, '#f0d489'], [1445, 115, '#ebd295'],
+    [1359, 129, '#f5f6f7'], [1414, 134, '#f3d57d'], [1466, 169, '#fafaf6'], [1368, 184, '#f2d99c'],
+    [1433, 187, '#fbfbf7'], [53, 248, '#f4544c'], [93, 262, '#65b7ec'], [142, 267, '#d8ef7e'],
+    [182, 247, '#f4d26e'], [241, 249, '#77bceb'], [388, 252, '#f25451'], [495, 266, '#f5d877'],
+    [564, 266, '#f4423a'], [603, 249, '#65b5e8'], [670, 249, '#f4d676'], [715, 267, '#f45352'],
+    [767, 268, '#5db2e9'], [813, 250, '#e8f5b8'], [879, 247, '#f1d272'], [914, 263, '#f24b48'],
+    [955, 267, '#4eace8'], [994, 264, '#edea7b'], [1085, 248, '#f34946'], [1115, 262, '#73beed'],
+    [1190, 252, '#f3d165'],
+  ] as [number, number, string][],
+};
+
+function photoLorry(
+  g: CanvasRenderingContext2D,
+  img: HTMLImageElement,
+  x: number,
+  ground: number,
+  body: number,
+  L: number,
+  H0: number,
+  t: number,
+  speed: number,
+  c: CardColors,
+  name: string,
+  wish: string,
+  dur: number,
+  TIN: number,
+  TOUT: number,
+): void {
+  const k = L / TR.w;
+  const hh = TR.h * k;
+  const top = body - hh + (ground - body) * 0.0;
+  const src = sized(TRUCK, hh);
+  g.drawImage(src, x, top, L, hh);
+  // the rims turn (the tyres and mudguards stay where they are)
+  const roll = x / (TR.tyre * k);
+  for (const wx of TR.wheels) {
+    const cx = x + wx * k;
+    const cy = top + TR.axle * k;
+    g.save();
+    g.beginPath();
+    g.arc(cx, cy, TR.rim * k, 0, Math.PI * 2);
+    g.clip();
+    g.translate(cx, cy);
+    g.rotate(roll);
+    g.drawImage(src, -wx * k, -TR.axle * k, L, hh);
+    g.restore();
+    if (speed > 0.15)
+      for (let j = 0; j < 10; j++) {
+        const q = (t * 3 + j / 10 + hash(wx + j)) % 1;
+        const R = TR.tyre * k;
+        const px = cx - R * (1 + q * 3) * (0.6 + 0.4 * hash(j));
+        const py = ground - R * (0.2 + Math.sin(q * Math.PI) * 0.9 * hash(j + 9));
+        g.fillStyle = `rgba(240,246,255,${0.6 * (1 - q) * Math.min(1, speed)})`;
+        g.beginPath();
+        g.arc(px, py, R * (0.05 + q * 0.06), 0, Math.PI * 2);
+        g.fill();
+      }
+  }
+  // steam from the stack
+  const ex = x + TR.stack[0] * k;
+  const ey = top + TR.stack[1] * k;
+  for (let i = 0; i < 6; i++) {
+    const q = (t * (0.8 + speed * 0.4) + i / 6) % 1;
+    const a = (0.12 + 0.08 * Math.min(1, speed)) * (1 - q);
+    const sg = g.createRadialGradient(0, 0, 0, 0, 0, 1);
+    sg.addColorStop(0, `rgba(225,232,245,${a})`);
+    sg.addColorStop(1, 'rgba(225,232,245,0)');
+    g.save();
+    g.translate(ex - q * L * 0.08 * (0.3 + speed), ey - q * H0 * 0.5);
+    const rr = H0 * (0.04 + q * 0.12);
+    g.scale(rr, rr);
+    g.fillStyle = sg;
+    g.fillRect(-1, -1, 2, 2);
+    g.restore();
+  }
+  const bx = x + TR.box.x * k;
+  const by = top + TR.box.y * k;
+  const bw = TR.box.w * k;
+  const bh = TR.box.h * k;
+  deliveryText(g, c, name, wish, bx, by + bh * 0.06, bw, bh * 0.94);
+  // lights: the bulbs twinkle, the headlight shines
+  g.globalCompositeOperation = 'lighter';
+  TR.bulbs.forEach(([lx, ly, col], i) => {
+    const on = 0.55 + 0.45 * Math.sin(t * 5 + i * 2.3);
+    glow(g, x + lx * k, top + ly * k, bh * 0.07, col, 0.45 * on);
+  });
+  glow(g, x + TR.head[0] * k, top + TR.head[1] * k, bh * 0.22, '#fff3d0', 0.85);
+  g.globalCompositeOperation = 'source-over';
+  deliveryStamp(g, c, t, dur, TIN, TOUT, bx, by, bw, bh);
+}
+
 function drawDelivery(
   g: CanvasRenderingContext2D,
   w: number,
@@ -863,6 +1055,12 @@ function drawDelivery(
   g.fillRect(-L * 0.25, -L * 0.25, L * 0.5, L * 0.5);
   g.restore();
 
+  const photo = use(TRUCK);
+  if (photo) {
+    photoLorry(g, photo, x, ground, body, L, H, t, speed, c, name, wish, dur, TIN, TOUT);
+    return;
+  }
+
   // chassis
   g.fillStyle = '#16181d';
   g.fillRect(contX + L * 0.03, body - R * 2.45, L * 0.7, R * 0.32);
@@ -929,30 +1127,7 @@ function drawDelivery(
   g.lineTo(contX + contW + H * 0.01, contY + H * 0.01);
   g.closePath();
   g.fill();
-  // the greeting printed on the side
-  g.textAlign = 'center';
-  g.textBaseline = 'middle';
-  const midX = contX + contW * 0.47;
-  const fs1 = H * 0.2;
-  g.font = `700 ${fs1}px ${SERIF}`;
-  const tg = g.createLinearGradient(0, contY + H * 0.25, 0, contY + H * 0.5);
-  tg.addColorStop(0, c.hi);
-  tg.addColorStop(1, c.main);
-  g.fillStyle = tg;
-  g.fillText(wish || defaultWish(), midX, contY + H * 0.36, contW * 0.6);
-  g.font = `italic 600 ${H * 0.15}px ${SERIF}`;
-  g.fillStyle = rgba(c.hi, 0.95);
-  g.fillText(
-    name ? `${fxLang === 'en' ? 'from' : 'von'} ${name}` : fxLang === 'en' ? 'to everyone' : 'an alle',
-    midX,
-    contY + H * 0.6,
-    contW * 0.6,
-  );
-  g.font = `700 ${H * 0.065}px ${SANS}`;
-  (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${(H * 0.02).toFixed(1)}px`;
-  g.fillStyle = rgba(c.main, 0.8);
-  g.fillText('EXPRESS · CHRISTMAS DELIVERY', midX, contY + H * 0.8, contW * 0.6);
-  (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '0px';
+  deliveryText(g, c, name, wish, contX, contY, contW, H);
 
   // fairy lights in swags along the top edge
   g.strokeStyle = 'rgba(30,30,30,0.8)';
@@ -1151,41 +1326,7 @@ function drawDelivery(
       }
   }
 
-  // "ZUGESTELLT ✓": a rubber stamp lands on the container while it stands
-  const st = clamp01((t - (TIN + 0.4)) / 0.25);
-  const gone = t > dur - TOUT ? 1 : 0;
-  if (st > 0 && !gone) {
-    g.save();
-    g.translate(contX + contW * 0.87, contY + H * 0.5);
-    g.rotate(-0.22);
-    const s2 = 1.7 - 0.7 * st;
-    g.scale(s2, s2);
-    g.globalAlpha = Math.min(1, st * 1.5);
-    const sw = H * 0.42;
-    const sh2 = H * 0.17;
-    g.strokeStyle = '#43d17a';
-    g.lineWidth = H * 0.018;
-    roundRectPath(g, -sw / 2, -sh2 / 2, sw, sh2, H * 0.02);
-    g.stroke();
-    g.fillStyle = '#43d17a';
-    g.font = `800 ${H * 0.075}px ${SANS}`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText('ZUGESTELLT ✓', 0, H * 0.005, sw * 0.88);
-    g.restore();
-    if (st >= 1)
-      sparks(
-        g,
-        contX + contW * 0.87,
-        contY + H * 0.5,
-        H * 0.9,
-        (t - (TIN + 0.65)) / 1.1,
-        [c.main, '#43d17a', '#ffffff'],
-        9,
-        30,
-        0.2,
-      );
-  }
+  deliveryStamp(g, c, t, dur, TIN, TOUT, contX, contY, contW, H);
 }
 
 // ---------------------------------------------------------------------------

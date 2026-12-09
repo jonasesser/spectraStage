@@ -541,7 +541,16 @@ export interface View {
   xs(x: number, rad: number): number[];
 }
 
+// The look of the running world scene ("images" or "drawn"): effects and figures follow it.
+let lookImages = true;
+export function looksImages(): boolean {
+  return lookImages;
+}
+
 export function view(s: DrawState): View {
+  // only scenes with the switch set it (overlays without it follow the world scene)
+  const lk = s.params.look;
+  if (typeof lk === 'string') lookImages = lk !== 'drawn';
   const w = s.world;
   const ppm = s.ppm > 0 ? s.ppm : 100;
   const fallback: BBox = { x: 0, y: 0, w: s.w / ppm, h: s.h / ppm };
@@ -761,7 +770,8 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
       const style = o.style ?? 'crystal';
       if (f.layer === 2) {
         // close to the eye: out of focus – or a big crystal / star turning slowly
-        if (style === 'soft') blit(g, 'bokeh', o.color, px, py, rad, 0.22 * alpha * fade);
+        // a flake right in front of the lens: a large, very soft disc of light (no hard rim)
+        if (style === 'soft') blit(g, 'glow', o.color, px, py, rad * 1.8, 0.3 * alpha * fade);
         else if (f.sf > 0.6)
           // most near flakes pass out of focus: a large, soft, faint disc in front of the scene
           blit(g, 'glow', o.color, px, py, rad * 2.2, 0.5 * alpha * fade);

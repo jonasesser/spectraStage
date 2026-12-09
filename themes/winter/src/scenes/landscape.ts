@@ -30,6 +30,15 @@ import {
   type View,
 } from '../kit.ts';
 import { ceilingPart, floorPart, glints } from './parts.ts';
+import { allReady, anyFailed, groundAt, lightSpots, object, panoU, panorama, preload, profileOf } from '../images.ts';
+import skyUrl from '../../assets/landscape/land_sky.webp';
+import farUrl from '../../assets/landscape/land_hills_far.webp';
+import nearUrl from '../../assets/landscape/land_hills_near.webp';
+import moonUrl from '../../assets/landscape/moon_crescent.webp';
+import fir1 from '../../assets/landscape/tree_fir_1.webp';
+import fir2 from '../../assets/landscape/tree_fir_2.webp';
+import fir3 from '../../assets/landscape/tree_fir_3.webp';
+import fir4 from '../../assets/landscape/tree_fir_4.webp';
 
 // ---------------------------------------------------------------------------
 // Snowfall – nothing but snow
@@ -605,12 +614,148 @@ function drawMoon(g: CanvasRenderingContext2D, mx: number, my: number, r: number
   g.stroke();
 }
 
+const FIRS = [fir1, fir2, fir3, fir4];
+const LAND_IMAGES = [skyUrl, farUrl, nearUrl, moonUrl, ...FIRS];
+
+/**
+ * The landscape in the "images" look: photo-real layers (sky, far hills, near hills) that drift
+ * slowly at different speeds round the room, fir trees standing on the hills that rise up one
+ * after another from the middle of the main wall, golden lights twinkling in them, a star on each
+ * tree, the moon, and a glint running along the near hills now and then.
+ */
+function landscapeImages(
+  g: CanvasRenderingContext2D,
+  s: DrawState,
+  v: View,
+  m: Mood,
+  t: number,
+  time: number,
+  reach: number,
+): void {
+  const H = v.walls.h;
+  const base = v.walls.y + H;
+  const skyH = H * 1.04;
+  const farH = H * 0.46;
+  const farTop = base - H * 0.12 - farH;
+  const nearH = H * 0.36;
+  const nearTop = base - nearH + H * 0.01;
+  const offSky = t * 0.012;
+  const offFar = t * 0.03;
+  const offNear = t * 0.055;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, s.w, s.h);
+  panorama(g, v, skyUrl, v.walls.y - H * 0.02, skyH, offSky);
+  stars(g, s, v, m, t, 0.8, 0.42);
+  // the moon (main wall): photo on black, added as light, with a soft halo
+  if (v.role === 'main') {
+    const a = smooth(0.5, 3.5, time);
+    const mx = v.X(v.main.x + v.main.w * 0.78);
+    const my = v.Y(v.main.y + v.main.h * 0.2);
+    const mr = v.main.h * 0.075 * v.ppm;
+    g.globalCompositeOperation = 'lighter';
+    blit(g, 'glow', m.accent, mx, my, mr * 5, 0.18 * a);
+    object(g, moonUrl, mx, my + mr / 0.7, (mr * 2) / 0.7, a);
+    g.globalCompositeOperation = 'source-over';
+  }
+  // trees: a back row on the far hills (small, in the haze), a front row on the near hills
+  const ring = v.wrap ? Math.max(1, Math.round(v.wrap.w)) : 0;
+  const rows: { url: string; top: number; h: number; off: number; size: number; haze: number }[] = [
+    { url: farUrl, top: farTop, h: farH, off: offFar, size: H * 0.075, haze: 0.5 },
+    { url: nearUrl, top: nearTop, h: nearH, off: offNear, size: H * 0.3, haze: 0 },
+  ];
+  rows.forEach((row, ri) => {
+    panorama(g, v, row.url, row.top, row.h, row.off);
+    if (ri === 0) {
+      // a band of mist between the far and the near hills
+      const mg = g.createLinearGradient(0, v.Y(nearTop - H * 0.08), 0, v.Y(nearTop + H * 0.12));
+      mg.addColorStop(0, rgba(m.bgBottom, 0));
+      mg.addColorStop(0.5, rgba(mix(m.bgBottom, '#6f86b0', 0.25), 0.35));
+      mg.addColorStop(1, rgba(m.bgBottom, 0));
+      g.fillStyle = mg;
+      g.fillRect(0, v.Y(nearTop - H * 0.08), s.w, H * 0.2 * v.ppm);
+    }
+    const prof = profileOf(row.url);
+    if (!prof) return;
+    const x0 = v.r.x - 1;
+    const x1 = v.r.x + v.r.w + 1;
+    // trees belong to the drifting hills: world cells are counted in the layer's own frame
+    for (let c = Math.floor(x0 + row.off) - 1; c <= Math.ceil(x1 + row.off) + 1; c++) {
+      const key = (ring ? mod(c, ring) : c) * 3 + ri;
+      const n = ri ? 2 : 3;
+      for (let i = 0; i < n; i++) {
+        const h = (k: number) => hash01(v.seed * 5 + key * 7919 + i * 104729 + k * 31);
+        if (h(0) < (ri ? 0.5 : 0.35)) continue;
+        const lx = c + h(1);
+        const x = lx - row.off;
+        if (x < x0 || x > x1) continue;
+        const u = panoU(v, row.url, row.h, x, row.off);
+        const gy = row.top + row.h * groundAt(prof, u) + row.h * 0.03;
+        const th = row.size * (0.7 + 0.55 * h(2));
+        const url = FIRS[Math.floor(h(3) * FIRS.length)]!;
+        // rise from the middle of the main wall outwards, like the line drawing did
+        const d = fromCentre(v, x);
+        const p = clamp01((reach - ri * 0.4 - d) / 2.2);
+        if (p <= 0) continue;
+        const grow = easeOutQ(p);
+        const px = v.X(x);
+        const py = v.Y(gy);
+        // the back row sits in the haze: a veil of night air over it
+        object(g, url, px, py, th * v.ppm * grow, 1, h(4) < 0.5, row.haze > 0 ? 'rgba(14,26,52,0.5)' : '');
+        if (p < 1) continue;
+        // golden lights in the branches and a star on top
+        g.globalCompositeOperation = 'lighter';
+        const spots = lightSpots(url, ri ? 70 : 12);
+        const tw0 = 0.6 + 0.4 * Math.sin(t * 1.7 + key);
+        const thPx = th * v.ppm;
+        const wPx = thPx * (2 / 3);
+        spots.forEach(([sx, sy], j) => {
+          const tw = 0.55 + 0.45 * Math.sin(t * (1 + ((j * 37) % 7) * 0.3) + j + key);
+          const fx = h(4) < 0.5 ? 1 - sx : sx;
+          light(g, m.lights[j % m.lights.length]!, px + (fx - 0.5) * wPx, py - thPx * (1 - sy), Math.max(1.2, thPx * (ri ? 0.011 : 0.008)), (ri ? 1 : 0.6) * tw, 1.3);
+        });
+        const topY = py - thPx * 0.985;
+        blit(g, 'star', m.hi, px, topY, thPx * 0.07, 0.6 * tw0, 0);
+        light(g, m.hi, px, topY, Math.max(1.2, thPx * 0.008), tw0, 1.2);
+        g.globalCompositeOperation = 'source-over';
+      }
+    }
+  });
+  // a golden glint runs along the near hills every 20 s
+  const per = 20;
+  const gp = mod(t, per) / 6;
+  const prof = profileOf(nearUrl);
+  if (prof && gp < 1 && reach > v.walls.w) {
+    const c = v.main.x + v.main.w / 2;
+    const dist = gp * (v.wrap ? v.wrap.w / 2 : v.walls.w * 0.6);
+    g.globalCompositeOperation = 'lighter';
+    for (const sd of [-1, 1])
+      for (const x of v.xs(c + sd * dist, 0.5)) {
+        const y = nearTop + nearH * groundAt(prof, panoU(v, nearUrl, nearH, x, offNear));
+        blit(g, 'star', m.hi, v.X(x), v.Y(y), H * v.ppm * 0.03, Math.sin(gp * Math.PI));
+        light(g, m.hi, v.X(x), v.Y(y), H * v.ppm * 0.003, Math.sin(gp * Math.PI), 2);
+      }
+    g.globalCompositeOperation = 'source-over';
+  }
+}
+
+const easeOutQ = (x: number) => 1 - Math.pow(1 - x, 3);
+
 export const goldenLandscape: SceneModule = canvasScene('goldenLandscape', (g, s, f) => {
   const v = view(s);
   const m = mood(s);
   const t = f.time * speedOf(s);
   if (v.role === 'ground') return floorPart(g, s, v, m, t, 'path');
   if (v.role === 'ceiling') return ceilingPart(g, s, v, m, t);
+  if (str(s, 'look', 'images') === 'images') {
+    preload(LAND_IMAGES);
+    if (allReady(LAND_IMAGES) && !anyFailed(LAND_IMAGES)) {
+      const reachI = Math.max(0, f.time - 0.8) * 1.6 * Math.max(0.3, speedOf(s));
+      landscapeImages(g, s, v, m, t, f.time, reachI);
+      // real-looking snow over the photo layers: soft round flakes, no drawn crystals
+      snow(g, s, v, t, { ...snowOf(s, m, 0.6), style: 'soft' });
+      return;
+    }
+  }
   background(g, s, v, m);
   stars(g, s, v, m, t, 1, 0.5);
   // the drawing spreads from the middle of the main wall to all sides (≈ 1.6 m/s)
