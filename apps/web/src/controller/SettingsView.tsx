@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
 import { shownThemes, themesInUse } from '../lib/themes.ts';
-import { guestUrl, qrSvg, qrTarget } from '../lib/guestLink.ts';
+import { guestUrl, qrTarget } from '../lib/guestLink.ts';
+import { QrCards } from './QrCards.tsx';
 import { formatCode } from '@spectrastage/shared';
 import { useLang, useT, type Tr } from '../lib/i18n.tsx';
 import { api } from '../lib/api.ts';
@@ -756,14 +757,9 @@ function GuestWall({ L }: { L: Tr }) {
   const { state, role } = useShow();
   const gw = state.guestWall;
   const list = [...(state.greetings ?? [])].sort((a, b) => b.at - a.at);
-  const [qr, setQr] = useState<string | null>(null);
   const [short, setShort] = useState(gw?.qrUrl ?? '');
   const [busy, setBusy] = useState(false);
   useEffect(() => setShort(gw?.qrUrl ?? ''), [gw?.qrUrl]);
-  useEffect(() => {
-    if (!gw) return setQr(null);
-    void qrSvg(qrTarget(gw)).then(setQr);
-  }, [gw]);
   if (!gw)
     return (
       <section className="panel stack">
@@ -854,18 +850,7 @@ function GuestWall({ L }: { L: Tr }) {
           }
         />
       </label>
-      {qr && (
-        <div className="row" style={{ alignItems: 'center' }}>
-          <img src={qr} alt="QR" style={{ width: 120, height: 120, background: '#fff', borderRadius: 6 }} />
-          <span className="muted small">
-            {L(
-              'QR code to print (never shown on the wall):',
-              'QR-Code zum Ausdrucken (erscheint nie an der Wand):',
-            )}{' '}
-            {qrTarget(gw)}
-          </span>
-        </div>
-      )}
+      <QrCards url={qrTarget(gw)} L={L} />
       <label className="check">
         <input
           type="checkbox"
