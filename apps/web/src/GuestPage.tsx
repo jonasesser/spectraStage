@@ -19,6 +19,9 @@ import {
 import { useT } from './lib/i18n.tsx';
 import { cutOutPeople, segmenter } from './lib/greetingPhotos.ts';
 
+type What = 'photo' | 'text' | GuestFx;
+const WHATS: What[] = ['text', 'photo', ...GUEST_FX];
+
 type Phase = 'loading' | 'invalid' | 'closed' | 'form' | 'sending' | 'done';
 
 interface Pic {
@@ -53,9 +56,20 @@ export default function GuestPage({ code }: { code: string }) {
   const L = useT();
   const [phase, setPhase] = useState<Phase>('loading');
   // one page: what goes onto the wall – a greeting card (text, photo) or one of the effects
-  const [what, setWhat] = useState<'card' | GuestFx>('card');
-  const mode: 'greet' | 'fx' = what === 'card' ? 'greet' : 'fx';
-  const fx: GuestFx = what === 'card' ? 'heart' : what;
+  // what goes onto the wall: a greeting card with or without a photo, or one of the effects
+  const [what, setWhat] = useState<What>('text');
+  const mode: 'greet' | 'fx' = what === 'photo' || what === 'text' ? 'greet' : 'fx';
+  const fx: GuestFx = mode === 'greet' ? 'heart' : (what as GuestFx);
+  const choose = (w: What) => {
+    setWhat(w);
+    if (w !== 'photo') setPic(null);
+    setError(null);
+  };
+  const step = (d: number) => {
+    const i = WHATS.indexOf(what);
+    choose(WHATS[(i + d + WHATS.length) % WHATS.length]!);
+  };
+  const swipe = useRef<{ x: number; y: number } | null>(null);
   // the short wish shown with an effect (a ready-made one or the guest's own)
   const [wish, setWish] = useState<string>(FX_WISHES[0]);
   const [weatherOk, setWeatherOk] = useState(true);
@@ -67,7 +81,7 @@ export default function GuestPage({ code }: { code: string }) {
       return '';
     }
   });
-  const [text, setText] = useState('');
+  const [text, setText] = useState<string>(GREETING_PRESETS[0]);
   const [pic, setPic] = useState<Pic | null>(null);
   const [cutting, setCutting] = useState(false);
   const [whole, setWhole] = useState(false);
@@ -100,7 +114,7 @@ export default function GuestPage({ code }: { code: string }) {
     const fxStart = performance.now();
     const draw = () => {
       const w = c.clientWidth;
-      const h = Math.round(w * 0.75);
+      const h = Math.round(w * 0.5625);
       const dpr = Math.min(2, window.devicePixelRatio || 1);
       if (c.width !== Math.round(w * dpr)) {
         c.width = Math.round(w * dpr);
@@ -228,7 +242,7 @@ export default function GuestPage({ code }: { code: string }) {
   };
 
   const again = () => {
-    setText('');
+    setText(GREETING_PRESETS[0]);
     setPic(null);
     setConsent(false);
     setWhole(false);
@@ -237,9 +251,44 @@ export default function GuestPage({ code }: { code: string }) {
 
   const canSend = (text.trim().length > 0 || !!pic) && consent && !cutting && phase === 'form';
 
+  const label = (w: What) =>
+    w === 'photo'
+      ? `📷 ${L('Greeting card with photo', 'Grußkarte mit Foto')}`
+      : w === 'text'
+        ? `💌 ${L('Greeting card', 'Grußkarte ohne Foto')}`
+        : `${FX_LABEL[w].icon} ${L(FX_LABEL[w].en, FX_LABEL[w].de)}`;
+  const presets: readonly string[] = mode === 'greet' ? GREETING_PRESETS : FX_WISHES;
+  const current = mode === 'greet' ? text : wish;
+  const form = phase === 'form' || phase === 'sending';
+
   return (
     <main className="guest">
-      <h1 className="guest-title">🎄 {L('Your Christmas greeting', 'Dein Weihnachtsgruß')}</h1>
+      {form && (
+        // the stage: always in view at the top, it shows the choice at once – arrows or a swipe
+        // go to the next one
+        <div
+          className="guest-stage"
+          onTouchStart={(e) => (swipe.current = { x: e.touches[0]!.clientX, y: e.touches[0]!.clientY })}
+          onTouchEnd={(e) => {
+            const s0 = swipe.current;
+            swipe.current = null;
+            if (!s0) return;
+            const dx = e.changedTouches[0]!.clientX - s0.x;
+            const dy = e.changedTouches[0]!.clientY - s0.y;
+            if (Math.abs(dx) > 40 && Math.abs(dx) > Math.abs(dy) * 1.5) step(dx < 0 ? 1 : -1);
+          }}
+        >
+          <canvas ref={canvas} className="guest-preview" />
+          <button className="guest-nav prev" aria-label={L('Previous', 'Zurück')} onClick={() => step(-1)}>
+            ‹
+          </button>
+          <button className="guest-nav next" aria-label={L('Next', 'Weiter')} onClick={() => step(1)}>
+            ›
+          </button>
+          <span className="guest-stage-label">{label(what)}</span>
+        </div>
+      )}
+      {!form && <h1 className="guest-title">🎄 {L('Your Christmas greeting', 'Dein Weihnachtsgruß')}</h1>}
       {phase === 'loading' && <p className="muted">{L('Loading …', 'Lädt …')}</p>}
       {phase === 'invalid' && (
         <p>{L('This link is not valid (any more).', 'Dieser Link ist nicht (mehr) gültig.')}</p>
@@ -267,84 +316,90 @@ export default function GuestPage({ code }: { code: string }) {
           </button>
         </div>
       )}
-      {(phase === 'form' || phase === 'sending') && (
-        <div className="stack">
-          <label>
-            {L('Your name (shown with it)', 'Dein Name (wird dazu angezeigt)')}
+      {form && (
+        <div className="guest-form">
+          <label className="guest-field">
+            <span>{L('What goes on the wall?', 'Was soll an die Wand?')}</span>
+            <select value={what} onChange={(e) => choose(e.target.value as What)}>
+              <optgroup label={L('Greeting card', 'Grußkarte')}>
+                <option value="text">{label('text')}</option>
+                <option value="photo">{label('photo')}</option>
+              </optgroup>
+              <optgroup label={L('Effect with your name', 'Effekt mit deinem Namen')}>
+                {GUEST_FX.map((k) => (
+                  <option key={k} value={k}>
+                    {label(k)}
+                  </option>
+                ))}
+              </optgroup>
+            </select>
+          </label>
+
+          <label className="guest-field">
+            <span>{L('Your name', 'Dein Name')}</span>
             <input
               value={name}
               maxLength={40}
               autoComplete="given-name"
+              placeholder={L('First name', 'Vorname')}
               onChange={(e) => setName(e.target.value)}
             />
           </label>
 
-          <div className="stack" style={{ gap: '0.4rem' }}>
-            <div className="muted small" style={{ fontWeight: 600 }}>
-              {L('What should appear on the wall?', 'Was soll an die Wand?')}
-            </div>
-            <div className="guest-fx">
-              <button className={`chip${what === 'card' ? ' on' : ''}`} onClick={() => setWhat('card')}>
-                <span style={{ fontSize: '1.4rem' }}>💌</span>{' '}
-                {L('Greeting card (with photo)', 'Grußkarte (mit Foto)')}
-              </button>
-              {GUEST_FX.map((k) => (
-                <button key={k} className={`chip${what === k ? ' on' : ''}`} onClick={() => setWhat(k)}>
-                  <span style={{ fontSize: '1.4rem' }}>{FX_LABEL[k].icon}</span>{' '}
-                  {L(FX_LABEL[k].en, FX_LABEL[k].de)}
-                </button>
+          <label className="guest-field">
+            <span>{mode === 'greet' ? L('Your greeting', 'Dein Gruß') : L('Your wish', 'Dein Wunsch')}</span>
+            <select
+              value={presets.includes(current) ? current : ''}
+              onChange={(e) => {
+                const v = e.target.value;
+                if (mode === 'greet') setText(v);
+                else setWish(v);
+              }}
+            >
+              {!presets.includes(current) && <option value="">✏️ {L('Own text', 'Eigener Text')}</option>}
+              {presets.map((w) => (
+                <option key={w} value={w}>
+                  {w}
+                </option>
               ))}
-            </div>
-          </div>
+              {presets.includes(current) && (
+                <option value="">✏️ {L('Write my own …', 'Selbst schreiben …')}</option>
+              )}
+            </select>
+          </label>
+          {mode === 'greet' ? (
+            <textarea
+              value={text}
+              maxLength={200}
+              rows={2}
+              aria-label={L('Your greeting', 'Dein Gruß')}
+              placeholder={L('Merry Christmas to all of you …', 'Frohe Weihnachten euch allen …')}
+              onChange={(e) => setText(e.target.value)}
+            />
+          ) : (
+            <input
+              value={wish}
+              maxLength={FX_WISH_MAX}
+              aria-label={L('Your wish', 'Dein Wunsch')}
+              placeholder={L('e.g. Thanks to the best team!', 'z. B. Danke an das beste Team!')}
+              onChange={(e) => setWish(e.target.value)}
+            />
+          )}
 
-          <div className="stack" style={{ gap: '0.4rem' }}>
-            <div className="muted small" style={{ fontWeight: 600 }}>
-              {L('Pick a greeting or write your own', 'Gruß auswählen oder selbst schreiben')}
-            </div>
-            <div className="row" style={{ flexWrap: 'wrap' }}>
-              {(mode === 'greet' ? GREETING_PRESETS : FX_WISHES).map((w) => {
-                const on = (mode === 'greet' ? text : wish) === w;
-                return (
-                  <button
-                    key={w}
-                    className={`chip${on ? ' on' : ''}`}
-                    onClick={() => (mode === 'greet' ? setText(w) : setWish(w))}
-                  >
-                    {w}
-                  </button>
-                );
-              })}
-            </div>
-            {mode === 'greet' ? (
-              <label>
-                <textarea
-                  value={text}
-                  maxLength={200}
-                  rows={3}
-                  placeholder={L('Merry Christmas to all of you …', 'Frohe Weihnachten euch allen …')}
-                  onChange={(e) => setText(e.target.value)}
-                />
-                <span className="muted small">{200 - text.length}</span>
-              </label>
-            ) : (
-              <input
-                value={wish}
-                maxLength={FX_WISH_MAX}
-                placeholder={L('e.g. Thanks to the best team!', 'z. B. Danke an das beste Team!')}
-                onChange={(e) => setWish(e.target.value)}
-              />
-            )}
-          </div>
-
-          {mode === 'greet' && (
+          {what === 'photo' && (
             <>
-              <div className="row">
-                <button className="btn" onClick={() => fileRef.current?.click()} disabled={cutting}>
-                  📷 {pic ? L('Other photo', 'Anderes Foto') : L('Add a photo', 'Foto hinzufügen')}
+              <div className="row" style={{ flexWrap: 'nowrap' }}>
+                <button className="btn grow" onClick={() => fileRef.current?.click()} disabled={cutting}>
+                  📷{' '}
+                  {cutting
+                    ? L('Cutting out …', 'Wird freigestellt …')
+                    : pic
+                      ? L('Other photo', 'Anderes Foto')
+                      : L('Take or choose a photo', 'Foto aufnehmen oder wählen')}
                 </button>
-                {pic && (
-                  <button className="btn ghost" onClick={() => setPic(null)} disabled={cutting}>
-                    {L('No photo', 'Kein Foto')}
+                {pic && pic.cut && (
+                  <button className="btn" onClick={() => setWhole(!whole)} disabled={cutting}>
+                    {whole ? L('Cut out', 'Freistellen') : L('Whole photo', 'Ganzes Foto')}
                   </button>
                 )}
               </div>
@@ -359,48 +414,29 @@ export default function GuestPage({ code }: { code: string }) {
                   if (f) void onFile(f);
                 }}
               />
-              {cutting && (
-                <p className="muted">{L('Cutting out the people …', 'Personen werden freigestellt …')}</p>
+              {pic && !pic.cut && !cutting && (
+                <p className="muted small" style={{ margin: 0 }}>
+                  {L(
+                    'No people found to cut out – the whole photo is shown.',
+                    'Keine Personen zum Freistellen gefunden – das ganze Foto wird gezeigt.',
+                  )}
+                </p>
               )}
             </>
           )}
 
-          <div>
-            <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
-              {L('Preview – this is how it appears on the wall', 'Vorschau – so erscheint es an der Wand')}
-            </div>
-            <canvas ref={canvas} className="guest-preview" />
-          </div>
-          {mode === 'greet' && pic && pic.cut && (
-            <div className="row" role="group">
-              <button className={`chip${!whole ? ' on' : ''}`} onClick={() => setWhole(false)}>
-                {L('People cut out', 'Personen freigestellt')}
-              </button>
-              <button className={`chip${whole ? ' on' : ''}`} onClick={() => setWhole(true)}>
-                {L('Whole photo', 'Ganzes Foto')}
-              </button>
-            </div>
-          )}
-          {mode === 'greet' && pic && !pic.cut && !cutting && (
-            <p className="muted small">
-              {L(
-                'No people found to cut out – the whole photo is shown.',
-                'Keine Personen zum Freistellen gefunden – das ganze Foto wird gezeigt.',
-              )}
-            </p>
-          )}
           {mode === 'greet' && (
-            <label className="check">
+            <label className="check small">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
               <span>
                 {pic
                   ? L(
                       'I agree – and so does everybody on the photo – that this greeting is shown at the party and kept for a video of the evening.',
-                      'Ich bin einverstanden – und alle Personen auf dem Foto auch –, dass dieser Gruß auf der Feier gezeigt und für ein Erinnerungsvideo gespeichert wird.',
+                      'Ich bin einverstanden – und alle auf dem Foto auch –, dass der Gruß auf der Feier gezeigt und für ein Erinnerungsvideo gespeichert wird.',
                     )
                   : L(
                       'I agree that this greeting is shown at the party and kept for a video of the evening.',
-                      'Ich bin einverstanden, dass dieser Gruß auf der Feier gezeigt und für ein Erinnerungsvideo gespeichert wird.',
+                      'Ich bin einverstanden, dass der Gruß auf der Feier gezeigt und für ein Erinnerungsvideo gespeichert wird.',
                     )}
               </span>
             </label>
@@ -408,7 +444,9 @@ export default function GuestPage({ code }: { code: string }) {
           {error && <p className="safety-note">{error}</p>}
           {mode === 'greet' ? (
             <button className="btn primary big" disabled={!canSend} onClick={() => void send()}>
-              {phase === 'sending' ? L('Sending …', 'Sende …') : `💌 ${L('Send', 'Senden')}`}
+              {phase === 'sending'
+                ? L('Sending …', 'Sende …')
+                : `${what === 'photo' ? '📷' : '💌'} ${L('Send to the wall', 'An die Wand senden')}`}
             </button>
           ) : (
             <button
@@ -418,26 +456,21 @@ export default function GuestPage({ code }: { code: string }) {
             >
               {phase === 'sending'
                 ? L('Sending …', 'Sende …')
-                : `${FX_LABEL[fx].icon} ${L('Send', 'Senden')}`}
+                : `${FX_LABEL[fx].icon} ${L('Send to the wall', 'An die Wand senden')}`}
             </button>
           )}
 
           {weatherOk && (
-            <div className="stack" style={{ marginTop: '0.8rem' }}>
-              <div className="muted small" style={{ fontWeight: 600 }}>
-                {L(
-                  'Or wish something for everyone (changes slowly):',
-                  'Oder etwas für alle wünschen (ändert sich langsam):',
-                )}
-              </div>
-              <div className="guest-fx">
+            <details className="guest-more">
+              <summary>🌨️ {L('Wish something for everyone', 'Etwas für alle wünschen')}</summary>
+              <div className="guest-weather">
                 {(
                   [
                     ['snowMore', '❄️', 'More snow', 'Mehr Schnee'],
                     ['snowLess', '☀️', 'Less snow', 'Weniger Schnee'],
                     ['gold', '🟡', 'Gold', 'Gold'],
                     ['silver', '⚪', 'Silver', 'Silber'],
-                    ['warm', '🔴', 'Warm white & red', 'Warmweiß & Rot'],
+                    ['warm', '🔴', 'Warm & red', 'Warm & Rot'],
                     ['blue', '🔵', 'Royal blue', 'Königsblau'],
                   ] as const
                 ).map(([k, icon, en, de]) => (
@@ -447,7 +480,7 @@ export default function GuestPage({ code }: { code: string }) {
                     disabled={!name.trim() || phase === 'sending'}
                     onClick={() => void post({ wish: k })}
                   >
-                    <span style={{ fontSize: '1.2rem' }}>{icon}</span> {L(en, de)}
+                    {icon} {L(en, de)}
                   </button>
                 ))}
               </div>
@@ -456,7 +489,7 @@ export default function GuestPage({ code }: { code: string }) {
                   {L('Enter your name first.', 'Zuerst deinen Namen eingeben.')}
                 </span>
               )}
-            </div>
+            </details>
           )}
         </div>
       )}
