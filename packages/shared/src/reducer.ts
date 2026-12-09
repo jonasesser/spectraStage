@@ -873,6 +873,9 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
     case 'session.setBoost':
       state.boost = cmd.boost;
       return res(`dusk boost ${Math.round(cmd.boost * 100)}%`);
+    case 'session.setLook':
+      state.look = cmd.look;
+      return res(cmd.look === 'drawn' ? 'look: drawn' : 'look: images');
     case 'session.setSchedule': {
       for (const e of cmd.schedule.entries) {
         if (e.themeId && e.presetId) {

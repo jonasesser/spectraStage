@@ -16,7 +16,7 @@ import { useT, type Tr } from '../lib/i18n.tsx';
 import { useShow, useStore } from './store.ts';
 import { StageMap } from './StageMap.tsx';
 import { StagePreview } from './Preview.tsx';
-import { BoostPanel, SchedulePanel } from './AutoPanels.tsx';
+import { BoostPanel, LookPanel, SchedulePanel } from './AutoPanels.tsx';
 import { storage } from '../lib/storage.ts';
 import { SelectionCtx, Slider, SurfacePicker, useSelection } from './ui.tsx';
 
@@ -111,6 +111,7 @@ export function LiveView() {
         )}
       </section>
       <SurfacePicker state={state} L={L} />
+      <LookPanel state={state} L={L} />
       <BoostPanel state={state} L={L} />
 
       {shownThemes().length > 1 && (

@@ -587,6 +587,8 @@ export const SessionStateSchema = z.object({
   ambient: StageAmbientSchema,
   /** Dusk visibility boost 0..1 (brightness + saturation lift on all outputs; black stays black). */
   boost: unit.optional(),
+  /** Look of the whole show: photo layers (default) or every scene's drawn version. */
+  look: z.enum(['images', 'drawn']).optional(),
   /** Room mode: the walls go all the way around – the world wraps from the last wall to the first. */
   room: z.boolean().optional(),
   /** Standpoint of the audience (default: middle of the back wall, eyes at 1.6 m). */
@@ -845,6 +847,7 @@ export const CommandSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('session.setDefaultTheme'), themeId: id }),
   z.object({ t: z.literal('session.setAmbient'), ambient: StageAmbientSchema.omit({ seed: true }) }),
   z.object({ t: z.literal('session.setBoost'), boost: unit }),
+  z.object({ t: z.literal('session.setLook'), look: z.enum(['images', 'drawn']) }),
   z.object({ t: z.literal('session.setRoom'), room: z.boolean() }),
   z.object({
     t: z.literal('session.setSchedule'),

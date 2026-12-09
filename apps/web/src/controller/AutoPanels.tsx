@@ -7,6 +7,42 @@ import { uuid } from '../lib/storage.ts';
 import { useStore } from './store.ts';
 import { Slider } from './ui.tsx';
 
+/** The look of the whole show: photo layers or the drawn version of every scene. */
+export function LookPanel({ state, L }: { state: SessionState; L: Tr }) {
+  const store = useStore();
+  const look = state.look ?? 'images';
+  return (
+    <section className="panel stack">
+      <div className="section-title">
+        <h2>{L('Look', 'Look')}</h2>
+      </div>
+      <div className="row" role="group" aria-label={L('Look', 'Look')}>
+        {(
+          [
+            ['images', L('Images', 'Bilder')],
+            ['drawn', L('Drawn', 'Gezeichnet')],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            className={`chip${look === k ? ' on' : ''}`}
+            aria-pressed={look === k}
+            onClick={() => store.send({ t: 'session.setLook', look: k })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'For the whole show at once. Images: photo layers where there are pictures, drawn where a picture is missing. Drawn: every scene and effect in its drawn version.',
+          'Gilt für die ganze Show auf einmal. Bilder: Fotoebenen, wo es Bilder gibt, sonst gezeichnet. Gezeichnet: alle Szenen und Effekte in der gezeichneten Version.',
+        )}
+      </p>
+    </section>
+  );
+}
+
 /** Dusk visibility boost: brighter, more saturated output while it is not fully dark yet. */
 export function BoostPanel({ state, L }: { state: SessionState; L: Tr }) {
   const store = useStore();
