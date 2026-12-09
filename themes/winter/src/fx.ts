@@ -107,6 +107,17 @@ export const FX_WISHES = [
   'Auf ein starkes 2027!',
   'Merry Christmas',
 ] as const;
+/** The same wishes for guests who switched the page to English (same order). */
+export const FX_WISHES_EN = [
+  'Merry Christmas',
+  'Happy Holidays',
+  "Season's Greetings",
+  'Happy New Year',
+  'Thanks for this year',
+  'Cheers!',
+  "Here's to a strong 2027!",
+  'Frohe Weihnachten',
+] as const;
 export const FX_WISH_MAX = 40;
 /** Ready-made greetings for the greeting wall: a tap fills the text, the guest may change it. */
 export const GREETING_PRESETS = [
@@ -117,6 +128,16 @@ export const GREETING_PRESETS = [
   'Frohes Fest und einen guten Rutsch!',
   'Merry Christmas and a happy New Year to the whole team!',
   'Thank you for a great year together – cheers to the next one!',
+] as const;
+/** The same greetings for guests who switched the page to English (same order). */
+export const GREETING_PRESETS_EN = [
+  'Merry Christmas to all of you and a healthy, successful New Year!',
+  "Thank you for the great teamwork this year – here's to an even stronger next one!",
+  'Happy holidays – rest well and have a healthy start to the New Year!',
+  'Thank you to the best team – you are amazing!',
+  'Merry Christmas and a Happy New Year!',
+  'Frohe Weihnachten und einen guten Rutsch ins neue Jahr!',
+  'Danke für ein tolles gemeinsames Jahr – auf das nächste!',
 ] as const;
 
 /**

@@ -9,7 +9,8 @@ export type Tr = ((en: string, de: string) => string) & {
 
 interface LangCtx {
   locale: Locale;
-  setLocale: (l: Locale) => void;
+  /** persist false: only this page view (e.g. the guest page, which has its own choice). */
+  setLocale: (l: Locale, persist?: boolean) => void;
 }
 
 const Ctx = createContext<LangCtx>({ locale: 'de', setLocale: () => {} });
@@ -22,8 +23,8 @@ export function initialLocale(): Locale {
 
 export function LangProvider({ children }: { children: ReactNode }) {
   const [locale, set] = useState<Locale>(initialLocale);
-  const setLocale = useCallback((l: Locale) => {
-    storage.set(KEYS.locale, l);
+  const setLocale = useCallback((l: Locale, persist = true) => {
+    if (persist) storage.set(KEYS.locale, l);
     document.documentElement.lang = l;
     set(l);
   }, []);

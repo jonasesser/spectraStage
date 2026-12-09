@@ -12,11 +12,13 @@ import {
   FX_SEC,
   FX_WISH_MAX,
   FX_WISHES,
+  FX_WISHES_EN,
   GREETING_PRESETS,
+  GREETING_PRESETS_EN,
   GUEST_FX,
   type GuestFx,
 } from '@spectrastage/theme-winter/fx';
-import { useT } from './lib/i18n.tsx';
+import { useLang, useT } from './lib/i18n.tsx';
 import { cutOutPeople, segmenter } from './lib/greetingPhotos.ts';
 
 type What = 'photo' | 'text' | GuestFx;
@@ -52,8 +54,57 @@ function encodeCut(c: HTMLCanvasElement): string {
   return w.startsWith('data:image/webp') ? w : c.toDataURL('image/png');
 }
 
+/** The guest page is German unless the guest switched it to English (their own choice, kept). */
+const GUEST_LANG = 'guestLang';
+function guestLang(): 'de' | 'en' {
+  try {
+    return localStorage.getItem(GUEST_LANG) === 'en' ? 'en' : 'de';
+  } catch {
+    return 'de';
+  }
+}
+
 export default function GuestPage({ code }: { code: string }) {
   const L = useT();
+  const { locale, setLocale } = useLang();
+  useEffect(() => {
+    setLocale(guestLang(), false);
+  }, [setLocale]);
+  const greetPresets: readonly string[] = locale === 'en' ? GREETING_PRESETS_EN : GREETING_PRESETS;
+  const wishPresets: readonly string[] = locale === 'en' ? FX_WISHES_EN : FX_WISHES;
+  const switchLang = (l: 'de' | 'en') => {
+    if (l === locale) return;
+    try {
+      localStorage.setItem(GUEST_LANG, l);
+    } catch {
+      /* private mode: only for now */
+    }
+    // a ready-made text follows the language; an own text stays as written
+    const [gFrom, gTo] =
+      l === 'en' ? [GREETING_PRESETS, GREETING_PRESETS_EN] : [GREETING_PRESETS_EN, GREETING_PRESETS];
+    const [wFrom, wTo] = l === 'en' ? [FX_WISHES, FX_WISHES_EN] : [FX_WISHES_EN, FX_WISHES];
+    setText((t) =>
+      (gFrom as readonly string[]).includes(t) ? gTo[(gFrom as readonly string[]).indexOf(t)]! : t,
+    );
+    setWish((w) =>
+      (wFrom as readonly string[]).includes(w) ? wTo[(wFrom as readonly string[]).indexOf(w)]! : w,
+    );
+    setLocale(l, false);
+  };
+  const langToggle = (
+    <div className="guest-lang" role="group" aria-label="Sprache / Language">
+      {(['de', 'en'] as const).map((l) => (
+        <button
+          key={l}
+          className={l === locale ? 'on' : ''}
+          aria-pressed={l === locale}
+          onClick={() => switchLang(l)}
+        >
+          {l.toUpperCase()}
+        </button>
+      ))}
+    </div>
+  );
   const [phase, setPhase] = useState<Phase>('loading');
   // one page: what goes onto the wall – a greeting card (text, photo) or one of the effects
   // what goes onto the wall: a greeting card with or without a photo, or one of the effects
@@ -71,7 +122,7 @@ export default function GuestPage({ code }: { code: string }) {
   };
   const swipe = useRef<{ x: number; y: number } | null>(null);
   // the short wish shown with an effect (a ready-made one or the guest's own)
-  const [wish, setWish] = useState<string>(FX_WISHES[0]);
+  const [wish, setWish] = useState<string>(() => (guestLang() === 'en' ? FX_WISHES_EN : FX_WISHES)[0]);
   const [weatherOk, setWeatherOk] = useState(true);
   const [wait, setWait] = useState<number | null>(null);
   const [name, setName] = useState(() => {
@@ -81,7 +132,9 @@ export default function GuestPage({ code }: { code: string }) {
       return '';
     }
   });
-  const [text, setText] = useState<string>(GREETING_PRESETS[0]);
+  const [text, setText] = useState<string>(
+    () => (guestLang() === 'en' ? GREETING_PRESETS_EN : GREETING_PRESETS)[0],
+  );
   const [pic, setPic] = useState<Pic | null>(null);
   const [cutting, setCutting] = useState(false);
   const [whole, setWhole] = useState(false);
@@ -242,7 +295,7 @@ export default function GuestPage({ code }: { code: string }) {
   };
 
   const again = () => {
-    setText(GREETING_PRESETS[0]);
+    setText(greetPresets[0]!);
     setPic(null);
     setConsent(false);
     setWhole(false);
@@ -255,9 +308,9 @@ export default function GuestPage({ code }: { code: string }) {
     w === 'photo'
       ? `📷 ${L('Greeting card with photo', 'Grußkarte mit Foto')}`
       : w === 'text'
-        ? `💌 ${L('Greeting card', 'Grußkarte ohne Foto')}`
+        ? `💌 ${L('Greeting card without photo', 'Grußkarte ohne Foto')}`
         : `${FX_LABEL[w].icon} ${L(FX_LABEL[w].en, FX_LABEL[w].de)}`;
-  const presets: readonly string[] = mode === 'greet' ? GREETING_PRESETS : FX_WISHES;
+  const presets = mode === 'greet' ? greetPresets : wishPresets;
   const current = mode === 'greet' ? text : wish;
   const form = phase === 'form' || phase === 'sending';
 
@@ -286,9 +339,15 @@ export default function GuestPage({ code }: { code: string }) {
             ›
           </button>
           <span className="guest-stage-label">{label(what)}</span>
+          {langToggle}
         </div>
       )}
-      {!form && <h1 className="guest-title">🎄 {L('Your Christmas greeting', 'Dein Weihnachtsgruß')}</h1>}
+      {!form && (
+        <div className="guest-title-row">
+          <h1 className="guest-title">🎄 {L('Your Christmas greeting', 'Dein Weihnachtsgruß')}</h1>
+          {langToggle}
+        </div>
+      )}
       {phase === 'loading' && <p className="muted">{L('Loading …', 'Lädt …')}</p>}
       {phase === 'invalid' && (
         <p>{L('This link is not valid (any more).', 'Dieser Link ist nicht (mehr) gültig.')}</p>
