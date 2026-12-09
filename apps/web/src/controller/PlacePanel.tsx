@@ -229,7 +229,7 @@ export function PlacePanel({ output, state, L }: { output: Output; state: Sessio
   const tabs: [Tab, string][] = [
     ['door', `🚪 ${L('Door', 'Tor')}`],
     ['lamps', `💡 ${L('Lamps', 'Strahler')}`],
-    ['objects', `🎃 ${L('Pumpkins & things', 'Kürbisse & Dinge')}`],
+    ['objects', `📦 ${L('Things in the room', 'Dinge im Raum')}`],
     ['masks', `⬛ ${L('Keep dark', 'Dunkel lassen')}`],
   ];
   return (

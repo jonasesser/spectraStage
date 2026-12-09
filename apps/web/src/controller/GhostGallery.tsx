@@ -80,7 +80,7 @@ export function GhostGallery({ state, L }: { state: SessionState; L: Tr }) {
   if (!photos.length)
     return (
       <p className="muted small" style={{ margin: 0 }}>
-        {L('No ghost photos yet.', 'Noch keine Geister-Fotos.')}
+        {L('No photos yet.', 'Noch keine Fotos.')}
       </p>
     );
   const toggle = (id: string) => setSel((s) => (s.includes(id) ? s.filter((x) => x !== id) : [...s, id]));
@@ -101,7 +101,7 @@ export function GhostGallery({ state, L }: { state: SessionState; L: Tr }) {
   return (
     <div className="stack" style={{ gap: '0.5rem' }}>
       <strong className="small">
-        👻 {L('Guest photos', 'Gäste-Fotos')} ({photos.length})
+        📸 {L('Guest photos', 'Gäste-Fotos')} ({photos.length})
         {flying > 0 && ` · ${flying} ${L('flying', 'fliegen gerade')}`}
       </strong>
       <GuestPhotoGroups photos={photos} urls={urls} isOn={(id) => sel.includes(id)} onPick={toggle} L={L} />
@@ -113,7 +113,7 @@ export function GhostGallery({ state, L }: { state: SessionState; L: Tr }) {
               disabled={!sel.some((id) => flyable.has(id))}
               onClick={() => (release(sel), setSel([]))}
             >
-              👻 {L('Let fly', 'Fliegen lassen')}
+              ✨ {L('Let fly', 'Fliegen lassen')}
             </button>
             <button className="btn small" disabled={busy} onClick={() => void download(sel)}>
               ⬇ {L(`Download ${sel.length}`, `${sel.length} herunterladen`)}
@@ -136,7 +136,7 @@ export function GhostGallery({ state, L }: { state: SessionState; L: Tr }) {
         ) : (
           <>
             <button className="btn small" onClick={() => release(best.slice(0, 12))}>
-              👻 {L('All fly (newest 12)', 'Alle fliegen lassen (neueste 12)')}
+              ✨ {L('All fly (newest 12)', 'Alle fliegen lassen (neueste 12)')}
             </button>
             <button className="btn small" disabled={busy} onClick={() => void download()}>
               ⬇ {busy ? L('Packing …', 'Packe …') : L('Download all (ZIP)', 'Alle herunterladen (ZIP)')}
@@ -153,7 +153,7 @@ export function GhostGallery({ state, L }: { state: SessionState; L: Tr }) {
           onClick={() => {
             if (
               !window.confirm(
-                L('Delete ALL ghost photos of this show?', 'ALLE Geister-Fotos dieser Show löschen?'),
+                L('Delete ALL guest photos of this show?', 'ALLE Gäste-Fotos dieser Show löschen?'),
               )
             )
               return;

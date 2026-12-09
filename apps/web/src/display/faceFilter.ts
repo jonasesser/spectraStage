@@ -8,7 +8,24 @@
 import * as THREE from 'three';
 import { FACE_POS, FACE_TRIS, FACE_UV } from './faceMesh.ts';
 
-export type Kind = 'zombie' | 'ghost' | 'vampire' | 'skeleton' | 'devil' | 'werewolf' | 'witch' | 'comic';
+export type Kind =
+  | 'zombie'
+  | 'ghost'
+  | 'vampire'
+  | 'skeleton'
+  | 'devil'
+  | 'werewolf'
+  | 'witch'
+  | 'comic'
+  // Christmas
+  | 'santa'
+  | 'reindeer'
+  | 'elf'
+  | 'frost'
+  | 'angel';
+/** The Christmas looks (no glowing eyes, no ghost tail). */
+export const CHRISTMAS_KINDS: readonly Kind[] = ['santa', 'reindeer', 'elf', 'frost', 'angel'];
+export const isChristmas = (k: Kind) => CHRISTMAS_KINDS.includes(k);
 export type Mark = 'forehead' | 'cheek' | 'bandage' | 'bolts' | 'veins' | 'spots' | 'knife' | 'arrow';
 /** Random creature look of one person. */
 export interface Look {
@@ -48,6 +65,12 @@ const GRADES: Partial<Record<Kind, { skin: Grade; hair: Grade }>> = {
   devil: { skin: [205, 45, 35, 0.8, 1.0], hair: [70, 10, 10, 0.6, 0.7] },
   werewolf: { skin: [140, 95, 55, 0.6, 0.95], hair: [115, 85, 55, 0.6, 1.05] },
   witch: { skin: [115, 175, 85, 0.8, 1.0], hair: [45, 30, 65, 0.55, 0.8] },
+  // Christmas: the person stays themselves – only a touch of colour
+  santa: { skin: [255, 200, 185, 0.18, 1.08], hair: [248, 248, 250, 0.85, 1.7] },
+  reindeer: { skin: [160, 112, 72, 0.5, 0.98], hair: [105, 70, 42, 0.6, 0.9] },
+  elf: { skin: [255, 205, 185, 0.15, 1.06], hair: [150, 90, 40, 0.15, 1.0] },
+  frost: { skin: [205, 228, 255, 0.55, 1.3], hair: [235, 245, 255, 0.8, 1.65] },
+  angel: { skin: [255, 232, 195, 0.25, 1.18], hair: [255, 222, 150, 0.45, 1.35] },
 };
 const gradeCache = new Map<string, { skin: Grade; hair: Grade }>();
 /**
@@ -512,6 +535,103 @@ export function paintLook(look: Look): { tint: HTMLCanvasElement; detail: HTMLCa
       }
       break;
     }
+    case 'santa': {
+      // rosy cheeks, bushy white brows, a full white beard and moustache (the mouth stays free)
+      for (const i of [205, 425]) spot(g, uvp(i).x, uvp(i).y - 10, 85, '235,90,90', 0.45);
+      brows('250,250,250', 34, 6);
+      const nose = uvp(2);
+      g.save();
+      path(g, OUTLINE, 1.06);
+      g.clip();
+      const top = nose.y + 6;
+      const fur = g.createLinearGradient(0, top, 0, S);
+      fur.addColorStop(0, 'rgba(245,245,245,0)');
+      fur.addColorStop(0.08, 'rgba(245,245,245,0.95)');
+      fur.addColorStop(1, 'rgba(255,255,255,1)');
+      g.fillStyle = fur;
+      g.fillRect(0, top, S, S - top);
+      for (let k = 0; k < 900; k++) {
+        const x = r() * S;
+        const y = top + 20 + r() * (S - top);
+        line(
+          g,
+          [
+            { x, y },
+            { x: x + (r() - 0.5) * 16, y: y + 18 + r() * 24 },
+          ],
+          3,
+          r() < 0.5 ? 'rgba(205,205,210,0.6)' : 'rgba(255,255,255,0.8)',
+        );
+      }
+      g.restore();
+      // moustache: two curls under the nose
+      for (const sd of [-1, 1]) {
+        g.fillStyle = 'rgba(255,255,255,0.98)';
+        g.beginPath();
+        g.ellipse(nose.x + sd * 62, nose.y + 34, 72, 30, sd * 0.35, 0, Math.PI * 2);
+        g.fill();
+      }
+      // the lips show through the beard
+      g.save();
+      g.globalCompositeOperation = 'destination-out';
+      path(g, LIPS_OUT, 1.08);
+      g.fill();
+      g.restore();
+      break;
+    }
+    case 'reindeer': {
+      base('160,112,72', 0.6);
+      noise(tg, r, 26, ['125,85,50', '185,140,95'], 34, 0.4);
+      // a pale muzzle and light patches over the eyes
+      const n = uvp(4);
+      spot(g, n.x, n.y + 60, 150, '235,215,190', 0.55, 120);
+      for (const m of [eyeL, eyeR]) spot(g, m.x, m.y - 40, 60, '230,205,175', 0.35, 30);
+      brows('70,45,25', 22, 2);
+      break;
+    }
+    case 'elf': {
+      for (const i of [205, 425]) spot(g, uvp(i).x, uvp(i).y - 5, 80, '240,95,95', 0.5);
+      // freckles
+      for (let k = 0; k < 40; k++) {
+        const c0 = uvp(r() < 0.5 ? 205 : 425);
+        spot(g, c0.x + (r() - 0.5) * 140, c0.y - 40 + (r() - 0.5) * 90, 6 + r() * 4, '150,80,40', 0.55);
+      }
+      const n = uvp(4);
+      spot(g, n.x, n.y, 30, '235,100,100', 0.4);
+      break;
+    }
+    case 'frost': {
+      base('205,228,255', 0.7);
+      noise(g, r, 60, ['255,255,255', '190,220,255'], 10, 0.55);
+      sockets('120,160,230', 0.45, 1.5);
+      lips('110,150,220', 0.75);
+      brows('245,250,255', 22, 3);
+      // a frost flower on one cheek
+      const c0 = uvp(look.seed & 1 ? 205 : 425);
+      for (let a = 0; a < 6; a++) {
+        const an = (a * Math.PI) / 3;
+        line(
+          g,
+          [
+            { x: c0.x, y: c0.y },
+            { x: c0.x + Math.cos(an) * 46, y: c0.y + Math.sin(an) * 46 },
+          ],
+          5,
+          'rgba(255,255,255,0.9)',
+        );
+      }
+      break;
+    }
+    case 'angel': {
+      // golden glitter on the cheekbones and a soft glow
+      for (const i of [205, 425]) spot(g, uvp(i).x, uvp(i).y - 30, 90, '255,200,120', 0.35);
+      for (let k = 0; k < 120; k++) {
+        const c0 = uvp(r() < 0.5 ? 205 : 425);
+        spot(g, c0.x + (r() - 0.5) * 150, c0.y - 50 + (r() - 0.5) * 80, 3 + r() * 4, '255,235,170', 0.9);
+      }
+      lips('200,90,90', 0.35);
+      break;
+    }
     default:
       break;
   }
@@ -699,6 +819,121 @@ function buildProps(look: Look): { solid: THREE.Group; front: THREE.Group } {
           nut.position.set(s * 8.4, -8.2, -3.2);
           solid.add(b, nut);
         }
+      break;
+    }
+    case 'santa': {
+      // red Santa hat with a white fur brim, the tip falling to one side with a pompom
+      const side = look.seed & 1 ? 1 : -1;
+      const red = mat('#b3121c', { roughness: 0.85 });
+      const white = mat('#f7f7f7', { roughness: 1 });
+      const hat = new THREE.Group();
+      const cone = new THREE.Mesh(bentCone(7.4, 15, side * 8.5, -2, 32), red);
+      const brim = new THREE.Mesh(new THREE.TorusGeometry(7.6, 1.6, 14, 40), white);
+      brim.rotation.x = Math.PI / 2;
+      const pom = new THREE.Mesh(new THREE.SphereGeometry(1.9, 18, 14), white);
+      pom.position.set(side * 8.5, 14.6, -2);
+      hat.add(cone, brim, pom);
+      hat.position.set(0, 9.2, -2.2);
+      hat.rotation.x = -0.2;
+      hat.rotation.z = -side * 0.12;
+      solid.add(hat);
+      break;
+    }
+    case 'reindeer': {
+      const brown = mat('#5a3a20', { roughness: 0.9 });
+      const horn = mat('#c8a678', { roughness: 0.7 });
+      for (const s of [-1, 1]) {
+        // antlers: a main beam with three tines
+        const ant = new THREE.Group();
+        const beam = new THREE.Mesh(bentCone(0.75, 11, s * 3.5, -1.2, 10), horn);
+        ant.add(beam);
+        for (const [h, len, out] of [
+          [3.5, 4, 1],
+          [6.5, 4.5, -0.6],
+          [9, 3.2, 1],
+        ] as const) {
+          const tine = new THREE.Mesh(new THREE.ConeGeometry(0.45, len, 8), horn);
+          const k = h / 11;
+          tine.position.set(s * 3.5 * k * k + s * out * 0.8, h + len / 2 - 0.6, -1.2 * k * k);
+          tine.rotation.z = -s * out * 0.6;
+          ant.add(tine);
+        }
+        ant.position.set(s * 3.6, 9.6, -2);
+        ant.rotation.z = -s * 0.35;
+        solid.add(ant);
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(1.4, 4.6, 10), brown);
+        ear.scale.z = 0.45;
+        ear.position.set(s * 7.4, 5.8, -2);
+        ear.rotation.z = -s * 1.15;
+        solid.add(ear);
+      }
+      // the shining red nose
+      const tip = canon(4);
+      const nose = new THREE.Mesh(
+        new THREE.SphereGeometry(1.7, 24, 18),
+        mat('#ff1a1a', { roughness: 0.25, emissive: '#c00000', emissiveIntensity: 0.8 }),
+      );
+      nose.position.set(tip.x, tip.y, tip.z + 0.8);
+      front.add(nose);
+      break;
+    }
+    case 'elf': {
+      const side = look.seed & 1 ? 1 : -1;
+      const green = mat('#1f7a34', { roughness: 0.8 });
+      const hat = new THREE.Group();
+      const cone = new THREE.Mesh(bentCone(7, 16, side * 6, -3, 32), green);
+      const band = new THREE.Mesh(
+        new THREE.CylinderGeometry(7.05, 7.25, 1.8, 40, 1, true),
+        mat('#c4161c', { side: THREE.DoubleSide }),
+      );
+      band.position.y = 0.6;
+      const bell = new THREE.Mesh(
+        new THREE.SphereGeometry(1.2, 16, 12),
+        mat('#e6c04a', { metalness: 0.8, roughness: 0.25, emissive: '#3a2a00' }),
+      );
+      bell.position.set(side * 6, 16.3, -3);
+      hat.add(cone, band, bell);
+      hat.position.set(0, 9.4, -2.2);
+      hat.rotation.x = -0.18;
+      solid.add(hat);
+      // pointed ears
+      for (const s of [-1, 1]) {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(1.3, 5.2, 12), mat('#f0b8a0', { roughness: 0.7 }));
+        ear.scale.z = 0.4;
+        ear.position.set(s * 7.6, 2.6, -2.6);
+        ear.rotation.z = -s * 0.95;
+        solid.add(ear);
+      }
+      break;
+    }
+    case 'frost': {
+      // a crown of ice crystals
+      const ice = mat('#cfe8ff', {
+        roughness: 0.1,
+        metalness: 0.2,
+        emissive: '#5a8fd0',
+        emissiveIntensity: 0.5,
+        transparent: true,
+        opacity: 0.85,
+      });
+      for (let k = -3; k <= 3; k++) {
+        const h = 4.5 - Math.abs(k) * 0.9;
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.75, h, 6), ice);
+        const a = k * 0.32;
+        c.position.set(Math.sin(a) * 7, 9.6 + h / 2, Math.cos(a) * 7 - 3);
+        c.rotation.z = -a * 0.4;
+        solid.add(c);
+      }
+      break;
+    }
+    case 'angel': {
+      const halo = new THREE.Mesh(
+        new THREE.TorusGeometry(5.5, 0.55, 14, 48),
+        mat('#ffd36b', { metalness: 0.7, roughness: 0.2, emissive: '#ffb020', emissiveIntensity: 1 }),
+      );
+      halo.position.set(0, 15.5, -2.5);
+      halo.rotation.x = Math.PI / 2 - 0.35;
+      solid.add(halo);
       break;
     }
     default:

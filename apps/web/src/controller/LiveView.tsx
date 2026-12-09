@@ -213,7 +213,7 @@ function CreaturesPanel({ state, themeId, L }: { state: SessionState; themeId: s
   return (
     <section className="panel">
       <div className="section-title">
-        <h2>{L('Creatures', 'Kreaturen')}</h2>
+        <h2>{L('Figures', 'Figuren')}</h2>
         {activeRuns > 0 && (
           <button className="btn small ghost" onClick={() => store.send({ t: 'cue.stop' })}>
             {L('Stop all', 'Alle stoppen')} ({activeRuns})
@@ -301,10 +301,7 @@ function CreaturesPanel({ state, themeId, L }: { state: SessionState; themeId: s
               })
             }
           />
-          {L(
-            'Creatures roam on their own every now and then',
-            'Kreaturen streifen ab und zu von selbst umher',
-          )}
+          {L('Figures wander on their own every now and then', 'Figuren wandern ab und zu von selbst umher')}
         </label>
       </div>
     </section>
@@ -376,11 +373,15 @@ function NowPlaying({ state, surfaces, L }: { state: SessionState; surfaces: Sur
   );
 }
 
-/** The ghost camera belongs to Halloween: only when the show plays (or played) Halloween. */
+/**
+ * The guest camera belongs to Halloween (ghosts) and Christmas (Santa, reindeer …): only when the
+ * show plays (or played) one of them.
+ */
 function usesHalloween(state: SessionState): boolean {
   const halloween = (themeId: string) => themeId === 'halloween';
   return (
     halloween(state.defaultThemeId) ||
+    state.defaultThemeId === 'winter' ||
     (state.ghosts?.length ?? 0) > 0 ||
     state.surfaces.some((s) => s.playback.mode === 'scene' && halloween(s.playback.scene.themeId)) ||
     state.surfaces.some((s) => {

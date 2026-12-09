@@ -5,7 +5,7 @@
  * The key lives only in this page's memory – never stored, never sent to our server.
  */
 import type * as Mp from '@mediapipe/tasks-vision';
-import type { Kind, Look } from '../display/faceFilter.ts';
+import { isChristmas, type Kind, type Look } from '../display/faceFilter.ts';
 
 export type AiProvider = 'gemini' | 'openai';
 export const AI_MODELS: Record<AiProvider, string> = {
@@ -58,6 +58,26 @@ const CREATURE: Record<Kind, string[]> = {
     'a beautiful dark witch: pale skin, dark purple lipstick, glowing violet eyes, a black pointed hat',
     'an old swamp hag: wrinkled grey-green skin, crooked nose, wild hair, a battered hat',
     'a voodoo priestess / priest: white face paint, glowing symbols, bone jewellery, a top hat',
+  ],
+  santa: [
+    'Santa Claus: a red velvet Santa suit with white fur trim, a Santa hat, a full fluffy white beard and moustache, rosy cheeks, a warm laugh',
+    'Mrs or Mr Claus: a cosy red-and-white Christmas outfit with fur trim, little round spectacles, rosy cheeks, a Santa hat',
+  ],
+  reindeer: [
+    'a friendly reindeer person: soft brown fur make-up on the face, velvety antlers, small reindeer ears and a shining red nose',
+    'a reindeer from Santa’s sleigh: brown fur, big antlers with tiny golden bells, a red harness with bells around the shoulders, a glowing red nose',
+  ],
+  elf: [
+    'one of Santa’s workshop elves: a green-and-red elf costume, a pointy hat with a golden bell, pointed ears, rosy cheeks and freckles',
+    'a cheerful Christmas elf carrying a wrapped present: striped stockings, a felt hat with a bell, pointed ears',
+  ],
+  frost: [
+    'the Snow Queen or Snow King: icy pale skin with frost sparkles, white-silver hair, a crown of ice crystals, a shimmering white-blue gown or coat',
+    'Jack Frost: frost patterns on the skin, icy white hair, a coat covered in snowflakes, a soft blue glow',
+  ],
+  angel: [
+    'a Christmas angel: a soft golden glow, large white feathered wings, a shining golden halo, a flowing white-gold robe',
+    'a Christmas tree angel: golden wings, a halo of little lights, a white gown with golden stars',
   ],
   comic: [
     'a funny cartoon zombie with big googly eyes, in a colourful comic style',
@@ -126,7 +146,53 @@ const ACCENT = [
   'blood-red glow',
 ];
 
+/** Christmas: a few more looks (AI only) now and then. */
+const XMAS_OTHERS = [
+  'a gingerbread person: the skin like baked gingerbread with white icing lines, gum-drop buttons, still clearly the same face',
+  'a living snowman: a carrot nose, a black top hat and a red scarf, the face snow-white but clearly the same person',
+  'a nutcracker soldier: a red-and-gold uniform with epaulettes, a tall black hat, painted rosy cheeks',
+  'a Christmas caroler from the 19th century: a warm coat, a scarf and a top hat or bonnet, holding a songbook and a lantern',
+];
+const XMAS_POSE = [
+  'waving happily at the viewer',
+  'holding a wrapped present with a big bow',
+  'laughing warmly, eyes twinkling',
+  'holding up a little glowing lantern',
+  'blowing a kiss, snowflakes around',
+  'arms wide open as if to say "Merry Christmas"',
+];
+const XMAS_LIGHT = [
+  'warm golden candle light',
+  'the soft glow of fairy lights',
+  'a gentle silver-blue winter light with falling snow',
+  'golden sparkles all around the figure',
+];
+
+/** The prompt for a Christmas look: warm, festive, flying in like a Christmas card figure. */
+function xmasPrompt(look: Look): string {
+  let x = (look.seed * 2654435761) >>> 0 || 1;
+  const r = () => {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    return ((x >>> 0) % 10000) / 10000;
+  };
+  const pick = <T>(a: readonly T[]): T => a[Math.floor(r() * a.length)]!;
+  const figure = r() < 0.3 ? pick(XMAS_OTHERS) : pick(CREATURE[look.kind]);
+  return (
+    `Turn the person in this photo into ${figure}, for an elegant Christmas projection at a company party. ` +
+    'The face must stay clearly recognisable: same face, features, expression and hairstyle. ' +
+    'Festive, warm and friendly, high-quality costume and make-up, photorealistic, ' +
+    `lit by ${pick(XMAS_LIGHT)}. ` +
+    `Pose: ${pick(XMAS_POSE)}. ` +
+    'Head and upper body; from the waist down the figure fades into a soft trail of golden sparkles and snow – floating in the air. ' +
+    'Show only this one figure, centred, the whole head (and any hat, antlers or halo) in the picture with room above it, ' +
+    'on a plain pure black background. No text, no frame.'
+  );
+}
+
 export function aiPrompt(look: Look): string {
+  if (isChristmas(look.kind)) return xmasPrompt(look);
   let x = (look.seed * 2654435761) >>> 0 || 1;
   const r = () => {
     x ^= x << 13;

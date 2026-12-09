@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
-import { shownThemes } from '../lib/themes.ts';
+import { shownThemes, themesInUse } from '../lib/themes.ts';
 import { guestUrl, qrSvg, qrTarget } from '../lib/guestLink.ts';
 import { formatCode } from '@spectrastage/shared';
 import { useLang, useT, type Tr } from '../lib/i18n.tsx';
@@ -426,10 +426,15 @@ export function RecoveryKeySheet({ onClose }: { onClose: () => void }) {
 function AmbientSettings({ L }: { L: Tr }) {
   const store = useStore();
   const { state } = useShow();
-  const actors = shownThemes().flatMap((t) =>
-    t.actors.filter((a) => !state.kidsSafe || a.childSafe).map((a) => ({ t, a })),
-  );
   const amb = state.ambient;
+  // the creatures of the themes this show plays (and any still switched on, to switch them off)
+  const inUse = new Set(themesInUse(state).map((t) => t.id));
+  const actors = shownThemes().flatMap((t) =>
+    t.actors
+      .filter((a) => !state.kidsSafe || a.childSafe)
+      .filter((a) => inUse.has(t.id) || amb.actors.some((x) => x.themeId === t.id && x.actorId === a.id))
+      .map((a) => ({ t, a })),
+  );
   const set = (patch: Partial<typeof amb>) =>
     store.send({
       t: 'session.setAmbient',
@@ -443,10 +448,10 @@ function AmbientSettings({ L }: { L: Tr }) {
     });
   return (
     <section className="panel stack">
-      <h2>{L('Roaming creatures', 'Umherstreifende Kreaturen')}</h2>
+      <h2>{L('Wandering figures', 'Wandernde Figuren')}</h2>
       <label className="check">
         <input type="checkbox" checked={amb.enabled} onChange={(e) => set({ enabled: e.target.checked })} />
-        {L('Send creatures across the stage by themselves', 'Kreaturen von selbst über die Bühne schicken')}
+        {L('Send figures across the stage by themselves', 'Figuren von selbst über die Bühne schicken')}
       </label>
       <div className="row">
         {actors.map(({ t, a }) => {

@@ -170,4 +170,180 @@ const goldStar: ActorModule = {
   },
 };
 
-export const actors: ActorModule[] = [goldStar];
+/** Facing left or right along the heading (upright actors), and a gentle tilt with it. */
+function face(g: CanvasRenderingContext2D, angle: number, tilt = 0.3): void {
+  const left = Math.cos(angle) < 0;
+  if (left) g.scale(-1, 1);
+  const a = Math.max(-tilt, Math.min(tilt, Math.sin(angle) * tilt));
+  g.rotate(left ? -a : a);
+}
+
+/**
+ * A reindeer sleigh in fine golden lines flying across the walls, with a trail of glitter –
+ * the silhouette of a Christmas card, no cartoon.
+ */
+const sleigh: ActorModule = {
+  id: 'sleigh',
+  upright: true,
+  draw(g, pose, info) {
+    const M = GOLD;
+    const s = info.sizePx;
+    const t = info.t;
+    // the glitter trail behind (drawn before the facing so it always trails)
+    g.save();
+    g.globalCompositeOperation = 'lighter';
+    const back = Math.cos(pose.angle) < 0 ? 1 : -1;
+    for (let j = 0; j < 22; j++) {
+      const f = j / 22;
+      const x = back * (s * 1.1 + f * s * 4.2);
+      const y = Math.sin(f * 6 + t * 2 + info.seed) * s * 0.18 + f * s * 0.25;
+      const tw = 0.5 + 0.5 * Math.sin(t * 9 + j * 2.3 + info.seed);
+      blit(g, 'star', j % 3 ? M.main : M.hi, x, y, s * (0.16 - f * 0.1), (1 - f) * 0.75 * tw);
+    }
+    g.restore();
+    g.save();
+    face(g, pose.angle, 0.25);
+    g.lineCap = 'round';
+    g.lineJoin = 'round';
+    g.strokeStyle = M.main;
+    g.shadowColor = M.main;
+    g.shadowBlur = s * 0.25;
+    g.lineWidth = Math.max(1.5, s * 0.05);
+    const gallop = Math.sin(t * 7 + info.seed);
+    // reindeer (in front, facing +x)
+    const rx = s * 0.75;
+    g.beginPath();
+    g.ellipse(rx, 0, s * 0.32, s * 0.13, -0.08, 0, TAU); // body
+    g.moveTo(rx + s * 0.26, -s * 0.06);
+    g.quadraticCurveTo(rx + s * 0.36, -s * 0.28, rx + s * 0.46, -s * 0.3); // neck
+    g.moveTo(rx + s * 0.46, -s * 0.3);
+    g.lineTo(rx + s * 0.6, -s * 0.24); // head
+    // antlers
+    g.moveTo(rx + s * 0.44, -s * 0.33);
+    g.quadraticCurveTo(rx + s * 0.38, -s * 0.55, rx + s * 0.28, -s * 0.6);
+    g.moveTo(rx + s * 0.4, -s * 0.47);
+    g.lineTo(rx + s * 0.48, -s * 0.58);
+    g.moveTo(rx + s * 0.34, -s * 0.56);
+    g.lineTo(rx + s * 0.36, -s * 0.66);
+    // legs: stretched out in flight, swinging a little
+    const l = gallop * s * 0.06;
+    g.moveTo(rx + s * 0.2, s * 0.1);
+    g.lineTo(rx + s * 0.42 + l, s * 0.2);
+    g.moveTo(rx + s * 0.14, s * 0.1);
+    g.lineTo(rx + s * 0.34 - l, s * 0.26);
+    g.moveTo(rx - s * 0.22, s * 0.08);
+    g.lineTo(rx - s * 0.46 - l, s * 0.18);
+    g.moveTo(rx - s * 0.16, s * 0.1);
+    g.lineTo(rx - s * 0.36 + l, s * 0.26);
+    g.stroke();
+    // reins
+    g.lineWidth = Math.max(1, s * 0.025);
+    g.beginPath();
+    g.moveTo(rx + s * 0.5, -s * 0.26);
+    g.quadraticCurveTo(rx - s * 0.2, -s * 0.05 + gallop * s * 0.03, -s * 0.2, -s * 0.08);
+    g.stroke();
+    // sleigh with its curled runner
+    g.lineWidth = Math.max(1.5, s * 0.05);
+    g.beginPath();
+    g.moveTo(-s * 0.15, -s * 0.12);
+    g.quadraticCurveTo(-s * 0.1, s * 0.12, -s * 0.45, s * 0.14);
+    g.lineTo(-s * 0.85, s * 0.14);
+    g.quadraticCurveTo(-s * 0.95, -s * 0.1, -s * 0.8, -s * 0.28);
+    g.moveTo(-s * 1.0, s * 0.26);
+    g.lineTo(-s * 0.1, s * 0.26);
+    g.quadraticCurveTo(s * 0.12, s * 0.26, s * 0.1, s * 0.12);
+    g.moveTo(-s * 0.7, s * 0.14);
+    g.lineTo(-s * 0.7, s * 0.26);
+    g.moveTo(-s * 0.3, s * 0.14);
+    g.lineTo(-s * 0.3, s * 0.26);
+    g.stroke();
+    // a sack of presents
+    g.beginPath();
+    g.ellipse(-s * 0.62, -s * 0.12, s * 0.16, s * 0.14, 0.3, 0, TAU);
+    g.stroke();
+    g.restore();
+    // a warm light on the sleigh
+    g.globalCompositeOperation = 'lighter';
+    blit(g, 'glow', M.hi, 0, 0, s * 1.4, 0.18);
+    g.globalCompositeOperation = 'source-over';
+  },
+  sound(snd) {
+    snd.chime({ notes: [1568, 1760, 1568, 1976], gain: 0.03, spacing: 0.09 });
+  },
+};
+
+/** A paper sky lantern glowing warm, swaying gently on its way. */
+const lantern: ActorModule = {
+  id: 'lantern',
+  upright: true,
+  draw(g, _pose, info) {
+    const s = info.sizePx;
+    const t = info.t;
+    const flick = 0.85 + 0.1 * Math.sin(t * 11 + info.seed) + 0.05 * Math.sin(t * 23 + info.seed * 2);
+    g.save();
+    g.rotate(Math.sin(t * 1.3 + info.seed) * 0.08);
+    g.globalCompositeOperation = 'lighter';
+    blit(g, 'glow', '#ffb45a', 0, 0, s * 2.6, 0.45 * flick);
+    g.globalCompositeOperation = 'source-over';
+    // paper body: wider on top, open at the bottom
+    const grad = g.createLinearGradient(0, -s * 0.6, 0, s * 0.5);
+    grad.addColorStop(0, rgba('#ffcf8a', 0.85));
+    grad.addColorStop(0.7, rgba('#ff9a3c', 0.9 * flick));
+    grad.addColorStop(1, rgba('#fff0c8', flick));
+    g.fillStyle = grad;
+    g.beginPath();
+    g.moveTo(-s * 0.36, -s * 0.5);
+    g.quadraticCurveTo(0, -s * 0.66, s * 0.36, -s * 0.5);
+    g.lineTo(s * 0.26, s * 0.42);
+    g.quadraticCurveTo(0, s * 0.5, -s * 0.26, s * 0.42);
+    g.closePath();
+    g.fill();
+    // the little flame inside
+    g.globalCompositeOperation = 'lighter';
+    blit(g, 'glow', '#fff4dc', 0, s * 0.3, s * 0.35, flick);
+    g.restore();
+  },
+};
+
+/** An ice crystal that drifts and turns slowly, catching the light now and then. */
+const crystal: ActorModule = {
+  id: 'crystal',
+  upright: true,
+  draw(g, _pose, info) {
+    const M = MOODS.silver ?? GOLD;
+    const s = info.sizePx;
+    const t = info.t;
+    const glint = Math.pow(Math.max(0, Math.sin(t * 1.7 + info.seed)), 12);
+    g.save();
+    g.rotate(t * 0.35 + info.seed);
+    g.globalCompositeOperation = 'lighter';
+    blit(g, 'glow', M.main, 0, 0, s * 1.6, 0.25 + 0.4 * glint);
+    g.strokeStyle = rgba(M.hi, 0.9);
+    g.lineCap = 'round';
+    g.lineWidth = Math.max(1.2, s * 0.045);
+    g.beginPath();
+    for (let a = 0; a < 6; a++) {
+      const c = Math.cos((a * TAU) / 6);
+      const d = Math.sin((a * TAU) / 6);
+      g.moveTo(0, 0);
+      g.lineTo(c * s * 0.6, d * s * 0.6);
+      for (const [r, b] of [
+        [0.3, 0.16],
+        [0.45, 0.1],
+      ] as const) {
+        const x = c * s * r;
+        const y = d * s * r;
+        for (const side of [1, -1]) {
+          const e = (a * TAU) / 6 + side * 0.9;
+          g.moveTo(x, y);
+          g.lineTo(x + Math.cos(e) * s * b, y + Math.sin(e) * s * b);
+        }
+      }
+    }
+    g.stroke();
+    blit(g, 'star', M.hi, s * 0.6 * Math.cos(t), s * 0.6 * Math.sin(t), s * 0.35, glint);
+    g.restore();
+  },
+};
+
+export const actors: ActorModule[] = [goldStar, sleigh, lantern, crystal];

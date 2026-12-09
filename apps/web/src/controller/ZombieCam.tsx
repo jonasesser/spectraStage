@@ -12,7 +12,7 @@ import { useStore } from './store.ts';
 import { GhostGallery } from './GhostGallery.tsx';
 import { fitForUpload, ghostTail } from '../lib/guestPhotos.ts';
 import { AI_MODELS, aiGhost, type AiProvider } from '../lib/aiGhost.ts';
-import { ZombieFx } from '../display/zombie.ts';
+import { lookStyleOf, setLookStyle, ZombieFx } from '../display/zombie.ts';
 
 const ICE: RTCConfiguration = { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] };
 
@@ -51,6 +51,9 @@ interface Job {
  */
 export function ZombieCam({ state, presence, L }: { state: SessionState; presence: Presence; L: Tr }) {
   const store = useStore();
+  // Halloween creatures or Christmas looks (Santa, reindeer, elf …) – from the show's theme
+  const xmas = lookStyleOf(state.defaultThemeId) === 'christmas';
+  setLookStyle(xmas ? 'christmas' : 'halloween');
   const [on, setOn] = useState(false);
   const [facing, setFacing] = useState<'user' | 'environment'>('environment');
   const [err, setErr] = useState<string | null>(null);
@@ -392,13 +395,22 @@ export function ZombieCam({ state, presence, L }: { state: SessionState; presenc
   return (
     <section className="panel stack">
       <div className="section-title">
-        <h2>👻 {L('Ghost photos', 'Geister-Fotos')}</h2>
+        <h2>
+          {xmas
+            ? `🎅 ${L('Christmas photos', 'Weihnachts-Fotos')}`
+            : `👻 ${L('Ghost photos', 'Geister-Fotos')}`}
+        </h2>
       </div>
       <p className="muted small" style={{ margin: 0 }}>
-        {L(
-          'Point the camera at your guests and press the shutter: everybody in the picture becomes their own ghost (a random creature – zombie, ghost, vampire, skeleton, devil, werewolf, witch …), saved in this show and rising on the projectors. Ask your guests if that is ok.',
-          'Kamera auf die Gäste richten und auslösen: Jede Person im Bild wird zu ihrem eigenen Geist (zufällige Gestalt – Zombie, Geist, Vampir, Skelett, Teufel, Werwolf, Hexe …), wird in dieser Show gespeichert und steigt auf den Beamern auf. Frag deine Gäste, ob das ok ist.',
-        )}
+        {xmas
+          ? L(
+              'Point the camera at your guests and press the shutter: everybody in the picture becomes a Christmas figure (at random: Santa, reindeer with a red nose, elf, Snow Queen / Snow King or angel), saved in this show and floating across the projectors. Ask your guests if that is ok.',
+              'Kamera auf die Gäste richten und auslösen: Jede Person im Bild wird zu einer Weihnachtsfigur (zufällig: Weihnachtsmann, Rentier mit roter Nase, Elf, Schneekönigin / Schneekönig oder Engel), wird in dieser Show gespeichert und schwebt über die Beamer. Frag deine Gäste, ob das ok ist.',
+            )
+          : L(
+              'Point the camera at your guests and press the shutter: everybody in the picture becomes their own ghost (a random creature – zombie, ghost, vampire, skeleton, devil, werewolf, witch …), saved in this show and rising on the projectors. Ask your guests if that is ok.',
+              'Kamera auf die Gäste richten und auslösen: Jede Person im Bild wird zu ihrem eigenen Geist (zufällige Gestalt – Zombie, Geist, Vampir, Skelett, Teufel, Werwolf, Hexe …), wird in dieser Show gespeichert und steigt auf den Beamern auf. Frag deine Gäste, ob das ok ist.',
+            )}
       </p>
       <div style={{ position: 'relative', display: on ? 'block' : 'none' }}>
         {/* the camera itself stays invisible underneath – shown is the result, live */}
@@ -602,8 +614,8 @@ export function ZombieCam({ state, presence, L }: { state: SessionState; presenc
             )}
             <span className="small muted">
               {L(
-                'Both keys can be entered; the buttons above switch which AI paints. The keys stay only in this open page – they are not saved and never goes to the SpectraStage server; after reloading, enter it again. Every person goes as their own photo from this phone to the provider (a few cents each) and comes back as a cut-out monster portrait. If the AI fails, the face filter photo is used.',
-                'Beide Keys können eingetragen sein, die Knöpfe oben wechseln die KI. Die Keys bleiben nur in dieser offenen Seite – sie werden nicht gespeichert und geht nie an den SpectraStage-Server; nach dem Neuladen neu eingeben. Jede Person geht als eigenes Foto von diesem Handy zum Anbieter (je ein paar Cent) und kommt als freigestelltes Monster-Porträt zurück. Klappt die KI nicht, wird das Gesichtsfilter-Foto genommen.',
+                'Both keys can be entered; the buttons above switch which AI paints. The keys stay only in this open page – they are not saved and never goes to the SpectraStage server; after reloading, enter it again. Every person goes as their own photo from this phone to the provider (a few cents each) and comes back as a cut-out portrait. If the AI fails, the face filter photo is used.',
+                'Beide Keys können eingetragen sein, die Knöpfe oben wechseln die KI. Die Keys bleiben nur in dieser offenen Seite – sie werden nicht gespeichert und geht nie an den SpectraStage-Server; nach dem Neuladen neu eingeben. Jede Person geht als eigenes Foto von diesem Handy zum Anbieter (je ein paar Cent) und kommt als freigestelltes Porträt zurück. Klappt die KI nicht, wird das Gesichtsfilter-Foto genommen.',
               )}
             </span>
           </>
@@ -615,10 +627,15 @@ export function ZombieCam({ state, presence, L }: { state: SessionState; presenc
         style={{ display: 'flex', flexDirection: 'row', gap: '0.5rem', alignItems: 'center' }}
       >
         <input type="checkbox" checked={live} onChange={(e) => setLive(e.target.checked)} />
-        {L(
-          'Also show the live camera picture on the projectors (guests as live ghosts with face filter)',
-          'Zusätzlich das Live-Kamerabild auf den Beamern zeigen (Gäste als Live-Geister mit Gesichtsfilter)',
-        )}
+        {xmas
+          ? L(
+              'Also show the live camera picture on the projectors (guests live as Christmas figures with face filter)',
+              'Zusätzlich das Live-Kamerabild auf den Beamern zeigen (Gäste live als Weihnachtsfiguren mit Gesichtsfilter)',
+            )
+          : L(
+              'Also show the live camera picture on the projectors (guests as live ghosts with face filter)',
+              'Zusätzlich das Live-Kamerabild auf den Beamern zeigen (Gäste als Live-Geister mit Gesichtsfilter)',
+            )}
       </label>
       {live && (
         <span className="small muted">

@@ -13,6 +13,7 @@ import type { Connection } from '../lib/connection.ts';
 import type * as Mp from '@mediapipe/tasks-vision';
 import {
   FaceFilter,
+  isChristmas,
   lookColours,
   type FaceIn,
   type Kind,
@@ -61,6 +62,29 @@ interface Person {
   look: Look;
 }
 
+/** How often each Christmas look appears. */
+const XMAS_KINDS: [Kind, number][] = [
+  ['santa', 0.26],
+  ['reindeer', 0.22],
+  ['elf', 0.22],
+  ['frost', 0.15],
+  ['angel', 0.15],
+];
+
+/**
+ * Which looks the camera gives people: Halloween creatures, or Christmas ones (Santa, reindeer,
+ * elf …) – set from the show's theme by the camera page and the projector.
+ */
+export type LookStyle = 'halloween' | 'christmas';
+let lookStyle: LookStyle = 'halloween';
+export function setLookStyle(s: LookStyle): void {
+  lookStyle = s;
+}
+/** The look style of a show theme. */
+export function lookStyleOf(themeId: string): LookStyle {
+  return themeId === 'halloween' ? 'halloween' : 'christmas';
+}
+
 function makeLook(id: number): Look {
   let x = (id * 2654435761) >>> 0 || 1;
   const r = () => {
@@ -78,7 +102,16 @@ function makeLook(id: number): Look {
   if (stuck < 0.3) marks.unshift('knife');
   else if (stuck < 0.45) marks.unshift('arrow');
   let k = r();
-  let kind: Kind = 'zombie';
+  let kind: Kind = lookStyle === 'christmas' ? 'santa' : 'zombie';
+  if (lookStyle === 'christmas') {
+    for (const [kk, w] of XMAS_KINDS) {
+      if ((k -= w) < 0) {
+        kind = kk;
+        break;
+      }
+    }
+    return { kind, eyes: 'blue', marks: [], seed: Math.floor(r() * 1e6) };
+  }
   for (const [kk, w] of KINDS) {
     if ((k -= w) < 0) {
       kind = kk;
@@ -845,7 +878,7 @@ function smooth(prev: P3[] | null, cur: P3[]): P3[] {
 
 /** Glowing eyes (the irises of the real eyes light up). */
 function drawEyes(g: CanvasRenderingContext2D, f: P3[], look: Look, t: number): void {
-  if (f.length < 478 || look.kind === 'ghost' || look.kind === 'skeleton') return;
+  if (f.length < 478 || look.kind === 'ghost' || look.kind === 'skeleton' || isChristmas(look.kind)) return;
   const ew =
     (Math.hypot(f[33]!.x - f[133]!.x, f[33]!.y - f[133]!.y) +
       Math.hypot(f[362]!.x - f[263]!.x, f[362]!.y - f[263]!.y)) /

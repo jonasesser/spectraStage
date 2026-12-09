@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
-import { shownThemes } from '../lib/themes.ts';
+import { themesInUse } from '../lib/themes.ts';
 import type { Schedule, ScheduleEntry, SessionState } from '@spectrastage/shared';
 import type { Tr } from '../lib/i18n.tsx';
 import { uuid } from '../lib/storage.ts';
@@ -35,10 +35,15 @@ export function BoostPanel({ state, L }: { state: SessionState; L: Tr }) {
         }}
       />
       <p className="muted small" style={{ margin: 0 }}>
-        {L(
-          'While it is still getting dark, raise the boost and use the Neon show: large bright areas stay visible, black stays black. Creatures get glowing outlines.',
-          'Solange es noch dämmert: Boost hoch und die Neon-Show nehmen. Große helle Flächen bleiben sichtbar, Schwarz bleibt schwarz. Kreaturen bekommen leuchtende Konturen.',
-        )}
+        {state.defaultThemeId === 'halloween'
+          ? L(
+              'While it is still getting dark, raise the boost and use the Neon show: large bright areas stay visible, black stays black. Creatures get glowing outlines.',
+              'Solange es noch dämmert: Boost hoch und die Neon-Show nehmen. Große helle Flächen bleiben sichtbar, Schwarz bleibt schwarz. Kreaturen bekommen leuchtende Konturen.',
+            )
+          : L(
+              'While the room is still bright, raise the boost: brighter and more colourful, black stays black.',
+              'Solange der Raum noch hell ist: Boost hoch – heller und farbiger, Schwarz bleibt schwarz.',
+            )}
       </p>
     </section>
   );
@@ -52,12 +57,12 @@ function defaultTimezone(): string {
   }
 }
 
-const presetOptions = () =>
-  shownThemes().flatMap((t) => t.presets.map((p) => ({ value: `preset:${t.id}/${p.id}`, t, p })));
+const presetOptions = (state: SessionState) =>
+  themesInUse(state).flatMap((t) => t.presets.map((p) => ({ value: `preset:${t.id}/${p.id}`, t, p })));
 
 /** One-shot scenes that can be played in by the schedule (videos need an upload, so not here). */
-const insertOptions = () =>
-  shownThemes().flatMap((t) =>
+const insertOptions = (state: SessionState) =>
+  themesInUse(state).flatMap((t) =>
     t.scenes
       .filter((sc) => sc.oneShotSec && !sc.params.some((p) => p.type === 'video'))
       .map((sc) => ({ value: `insert:${t.id}/${sc.id}`, t, sc })),
@@ -176,8 +181,8 @@ export function SchedulePanel({ state, L }: { state: SessionState; L: Tr }) {
       </div>
       <p className="muted small" style={{ margin: 0 }}>
         {L(
-          'At each time the show switches by itself – e.g. bright Neon show at dusk, normal show when it is dark, blackout at the end. "Play in once" entries (witch, monster …) appear once and the show goes on. Times can be changed any time, also during the show – after saving, the running show only restarts if its own entry changed. Runs on the server, the phone can be off.',
-          'Zu jeder Uhrzeit schaltet die Show von selbst um – z. B. helle Neon-Show in der Dämmerung, normale Show bei Dunkelheit, Blackout am Ende. „Einmal einspielen“ (Hexe, Monster …) kommt einmal, danach läuft die Show weiter. Zeiten jederzeit änderbar, auch während der Show – nach dem Speichern startet die laufende Show nur neu, wenn ihr eigener Eintrag geändert wurde. Läuft auf dem Server, das Handy darf aus sein.',
+          'At each time the show switches by itself – e.g. a brighter show at dusk, the normal show later, blackout at the end. "Play in once" entries appear once and the show goes on. Times can be changed any time, also during the show – after saving, the running show only restarts if its own entry changed. Runs on the server, the phone can be off.',
+          'Zu jeder Uhrzeit schaltet die Show von selbst um – z. B. hellere Show in der Dämmerung, später die normale Show, Blackout am Ende. „Einmal einspielen“ kommt einmal, danach läuft die Show weiter. Zeiten jederzeit änderbar, auch während der Show – nach dem Speichern startet die laufende Show nur neu, wenn ihr eigener Eintrag geändert wurde. Läuft auf dem Server, das Handy darf aus sein.',
         )}
       </p>
       {sorted.map(({ e, i }) => (
@@ -235,15 +240,15 @@ export function SchedulePanel({ state, L }: { state: SessionState; L: Tr }) {
               </optgroup>
             )}
             <optgroup label={L('📋 Templates (show presets)', '📋 Vorlagen (Show-Presets)')}>
-              {presetOptions().map(({ value, t, p }) => (
+              {presetOptions(state).map(({ value, t, p }) => (
                 <option key={value} value={value}>
                   {L('Template', 'Vorlage')}: {p.icon} {L.text(p.name)}
-                  {shownThemes().length > 1 ? ` (${L.text(t.name)})` : ''}
+                  {themesInUse(state).length > 2 ? ` (${L.text(t.name)})` : ''}
                 </option>
               ))}
             </optgroup>
             <optgroup label={L('✨ Play in once (show goes on)', '✨ Einmal einspielen (Show läuft weiter)')}>
-              {insertOptions().map(({ value, sc }) => (
+              {insertOptions(state).map(({ value, sc }) => (
                 <option key={value} value={value}>
                   {sc.icon} {L.text(sc.name)}
                 </option>

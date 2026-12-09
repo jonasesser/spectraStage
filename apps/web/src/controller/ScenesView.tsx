@@ -726,8 +726,8 @@ function PhotoPicker({
       {!ghosts.length ? (
         <p className="muted small" style={{ margin: 0 }}>
           {L(
-            'No guest photos yet (take some with the ghost photo camera).',
-            'Noch keine Gäste-Fotos (mit der Geister-Foto-Kamera aufnehmen).',
+            'No guest photos yet (take some with the photo camera under Live).',
+            'Noch keine Gäste-Fotos (mit der Foto-Kamera unter Live aufnehmen).',
           )}
         </p>
       ) : (

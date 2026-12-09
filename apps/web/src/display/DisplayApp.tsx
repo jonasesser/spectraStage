@@ -4,7 +4,7 @@ import { catalog } from '@spectrastage/catalog/manifests';
 import { loadThemeRuntime } from '@spectrastage/catalog/runtime';
 import { formatCode, normalizeCode, soundChoicesOf, type SessionState } from '@spectrastage/shared';
 import { Connection, type ConnStatus } from '../lib/connection.ts';
-import { ZombieReceiver } from './zombie.ts';
+import { lookStyleOf, setLookStyle, ZombieReceiver } from './zombie.ts';
 import { YouTubeLayer } from './YouTubeLayer.tsx';
 import { greetingPhotosFor } from '../lib/greetingPhotos.ts';
 import { ghostImagesFor } from '../lib/ghostImages.ts';
@@ -452,6 +452,12 @@ function Projection({
     };
     // A new mode needs a fresh canvas (a WebGL context keeps its GPU choice).
   }, [renderMode]);
+
+  // the live camera's looks follow the show's theme (Halloween creatures / Christmas figures)
+  const themeId = state?.defaultThemeId;
+  useEffect(() => {
+    if (themeId) setLookStyle(lookStyleOf(themeId));
+  }, [themeId]);
 
   // Zombie camera: a phone may stream its camera here; people become ghosts on the main wall
   useEffect(() => {

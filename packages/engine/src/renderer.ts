@@ -997,6 +997,27 @@ export class StageRenderer {
       if (!ring || Math.abs(tx1 - cx) < ring.w / 2) drawAt(tx1 + sh, ty1, alpha * 0.16, false);
       if (!ring || Math.abs(tx2 - cx) < ring.w / 2) drawAt(tx2 + sh, ty2, alpha * 0.08, false);
       drawAt(cx + sh, cy, alpha, true);
+      // Christmas: golden sparkles trail behind the figure instead of a ghostly mist
+      if (state.defaultThemeId === 'winter') {
+        g.save();
+        g.globalCompositeOperation = 'lighter';
+        for (let k = 0; k < 18; k++) {
+          const lag = 0.1 + k * 0.09;
+          const [sx, sy] = posAt(t - lag);
+          const jx = Math.sin(k * 12.9898 + s1) * w * 0.35;
+          const jy = (Math.cos(k * 78.233 + s2) * 0.3 + 0.25) * h;
+          const tw = 0.5 + 0.5 * Math.sin(t * 8 + k * 2.1);
+          const rad = Math.max(1, h * 0.012 * (1 - k / 22));
+          const a = alpha * tw * (1 - k / 18);
+          const gr = g.createRadialGradient(sx + sh + jx, sy + jy, 0, sx + sh + jx, sy + jy, rad * 4);
+          gr.addColorStop(0, `rgba(255,236,180,${a})`);
+          gr.addColorStop(0.3, `rgba(233,195,122,${a * 0.5})`);
+          gr.addColorStop(1, 'rgba(233,195,122,0)');
+          g.fillStyle = gr;
+          g.fillRect(sx + sh + jx - rad * 4, sy + jy - rad * 4, rad * 8, rad * 8);
+        }
+        g.restore();
+      }
     }
     return true;
   }
