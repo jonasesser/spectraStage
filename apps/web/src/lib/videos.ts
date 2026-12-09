@@ -60,3 +60,56 @@ export function soundFetcher(conn: { authToken: string } | null): (url: string) 
       return r.arrayBuffer();
     });
 }
+
+/**
+ * The logo of the show's private branding on a projector PC: fetched with the show's token and
+ * decoded once; other logos are forgotten (only one is ever in use).
+ */
+export class BrandLogo {
+  private id: string | null = null;
+  private img: HTMLImageElement | null = null;
+  private url: string | null = null;
+  constructor(private token: () => string) {}
+
+  get = (id: string): CanvasImageSource | null => {
+    if (id !== this.id) this.load(id);
+    return this.img;
+  };
+
+  private load(id: string): void {
+    this.id = id;
+    this.img = null;
+    if (this.url) URL.revokeObjectURL(this.url);
+    this.url = null;
+    void fetch(`/api/brand/logo/${encodeURIComponent(id)}`, {
+      headers: { authorization: `Bearer ${this.token()}` },
+    })
+      .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
+      .then(async (blob) => {
+        if (this.id !== id) return;
+        const url = URL.createObjectURL(blob);
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        if (this.id !== id) return URL.revokeObjectURL(url);
+        this.url = url;
+        this.img = img;
+      })
+      .catch(() => {
+        // try again a little later
+        setTimeout(() => {
+          if (this.id === id && !this.img) this.id = null;
+        }, 15_000);
+      });
+  }
+}
+
+const logos = new WeakMap<object, BrandLogo>();
+export function brandLogoFor(conn: { authToken: string }): BrandLogo {
+  let v = logos.get(conn);
+  if (!v) {
+    v = new BrandLogo(() => conn.authToken);
+    logos.set(conn, v);
+  }
+  return v;
+}

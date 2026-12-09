@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
+import { shownThemes } from '../lib/themes.ts';
 import type { Schedule, ScheduleEntry, SessionState } from '@spectrastage/shared';
 import type { Tr } from '../lib/i18n.tsx';
 import { uuid } from '../lib/storage.ts';
@@ -52,11 +53,11 @@ function defaultTimezone(): string {
 }
 
 const presetOptions = () =>
-  catalog.themes.flatMap((t) => t.presets.map((p) => ({ value: `preset:${t.id}/${p.id}`, t, p })));
+  shownThemes().flatMap((t) => t.presets.map((p) => ({ value: `preset:${t.id}/${p.id}`, t, p })));
 
 /** One-shot scenes that can be played in by the schedule (videos need an upload, so not here). */
 const insertOptions = () =>
-  catalog.themes.flatMap((t) =>
+  shownThemes().flatMap((t) =>
     t.scenes
       .filter((sc) => sc.oneShotSec && !sc.params.some((p) => p.type === 'video'))
       .map((sc) => ({ value: `insert:${t.id}/${sc.id}`, t, sc })),
@@ -237,7 +238,7 @@ export function SchedulePanel({ state, L }: { state: SessionState; L: Tr }) {
               {presetOptions().map(({ value, t, p }) => (
                 <option key={value} value={value}>
                   {L('Template', 'Vorlage')}: {p.icon} {L.text(p.name)}
-                  {catalog.themes.length > 1 ? ` (${L.text(t.name)})` : ''}
+                  {shownThemes().length > 1 ? ` (${L.text(t.name)})` : ''}
                 </option>
               ))}
             </optgroup>

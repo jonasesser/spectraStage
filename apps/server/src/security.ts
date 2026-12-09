@@ -1,4 +1,4 @@
-import { createHash, randomBytes, randomInt, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import { CODE_ALPHABET, CODE_LENGTH } from '@spectrastage/shared';
 import type { FastifyRequest } from 'fastify';
 import type { Config } from './config.ts';
@@ -10,6 +10,14 @@ export function newToken(): string {
 
 export function hashSecret(secret: string): string {
   return createHash('sha256').update(secret, 'utf8').digest('hex');
+}
+
+/** Fixed unlock code check: case and spaces/dashes ignored, constant time. */
+export function codeMatches(input: string, expected: string): boolean {
+  const norm = (v: string) => v.toUpperCase().replace(/[\s-]/g, '');
+  const a = createHash('sha256').update(norm(input), 'utf8').digest();
+  const b = createHash('sha256').update(norm(expected), 'utf8').digest();
+  return norm(expected).length > 0 && timingSafeEqual(a, b);
 }
 
 export function newCode(): string {

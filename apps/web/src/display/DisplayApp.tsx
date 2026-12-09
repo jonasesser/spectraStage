@@ -5,8 +5,9 @@ import { loadThemeRuntime } from '@spectrastage/catalog/runtime';
 import { formatCode, normalizeCode, soundChoicesOf, type SessionState } from '@spectrastage/shared';
 import { Connection, type ConnStatus } from '../lib/connection.ts';
 import { ZombieReceiver } from './zombie.ts';
+import { YouTubeLayer } from './YouTubeLayer.tsx';
 import { ghostImagesFor } from '../lib/ghostImages.ts';
-import { showVideosFor, soundFetcher } from '../lib/videos.ts';
+import { brandLogoFor, showVideosFor, soundFetcher } from '../lib/videos.ts';
 import type { ApiError } from '../lib/api.ts';
 import { api } from '../lib/api.ts';
 import { KEYS, storage } from '../lib/storage.ts';
@@ -459,9 +460,11 @@ function Projection({
     const z = new ZombieReceiver(c, r);
     r.setGhostImages(ghostImagesFor(c).get);
     r.setVideos(showVideosFor(c).url);
+    r.setBrandLogo(brandLogoFor(c).get);
     return () => {
       r.setGhostImages(null);
       r.setVideos(null);
+      r.setBrandLogo(null);
       z.dispose();
     };
   }, [slot, renderMode]);
@@ -580,6 +583,10 @@ function Projection({
   }, [showInfo]);
 
   // User gesture: fullscreen, audio, wake lock
+  // embedded videos (YouTube) are laid over the picture
+  const getRenderer = useCallback(() => rendererRef.current, []);
+  const showNow = useCallback(() => connRef.current?.clock.now() ?? Date.now(), []);
+
   const activate = useCallback(() => {
     soundRef.current.unlock();
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
@@ -641,6 +648,12 @@ function Projection({
         key={renderMode}
         ref={canvasRef}
         className={`projection-canvas${renderMode === 'compat' ? ' compat' : ''}`}
+      />
+      <YouTubeLayer
+        renderer={getRenderer}
+        now={showNow}
+        hidden={phase !== 'run' || !state || state.blackoutAll || !!output?.blackout}
+        volume={state && !state.muted ? state.masterVolume * (output?.volume ?? 0.8) : 0}
       />
       {phase === 'run' && stats && (stats.contextLost || stats.lastError || output?.resolutionMismatch) && (
         <div className="projection-problem">

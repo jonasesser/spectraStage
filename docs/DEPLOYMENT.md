@@ -19,6 +19,7 @@ pub/sub and state store).
 | `MAX_DEVICES_PER_SESSION` | `16` | Projector PCs per show |
 | `PAIRING_CODE_TTL_MINUTES` | `15` | Validity of a pairing code |
 | `LOG_LEVEL` | `info` | pino log level; tokens and auth headers are never logged |
+| `THEME_UNLOCK_CODE` | *(empty)* | Fixed code that unlocks private themes for a show (Settings → Private theme). Empty = private themes stay hidden. Set it only in the hosting panel. |
 
 ## Easypanel + Cloudflare (recommended for this project)
 

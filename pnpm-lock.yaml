@@ -136,6 +136,9 @@ importers:
       '@spectrastage/theme-halloween':
         specifier: workspace:*
         version: link:../../themes/halloween
+      '@spectrastage/theme-winter':
+        specifier: workspace:*
+        version: link:../../themes/winter
 
   packages/engine:
     dependencies:
@@ -173,6 +176,22 @@ importers:
         version: 0.171.0
 
   themes/halloween:
+    dependencies:
+      '@spectrastage/engine':
+        specifier: workspace:*
+        version: link:../../packages/engine
+      '@spectrastage/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      three:
+        specifier: ^0.171.0
+        version: 0.171.0
+    devDependencies:
+      '@types/three':
+        specifier: ^0.171.0
+        version: 0.171.0
+
+  themes/winter:
     dependencies:
       '@spectrastage/engine':
         specifier: workspace:*

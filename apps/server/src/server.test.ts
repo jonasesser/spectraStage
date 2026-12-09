@@ -13,10 +13,10 @@ let dir: string;
 let ctx: AppContext;
 let base: string;
 
-async function start() {
+async function start(extra: Partial<ReturnType<typeof loadConfig>> = {}) {
   const config = loadConfig(
     {},
-    { databasePath: join(dir, 'test.db'), testMode: true, port: 0, host: '127.0.0.1' },
+    { databasePath: join(dir, 'test.db'), testMode: true, port: 0, host: '127.0.0.1', ...extra },
   );
   ctx = await buildApp(config, catalog);
   await ctx.app.listen({ port: 0, host: '127.0.0.1' });
@@ -448,6 +448,84 @@ describe('reliability', () => {
     await new Promise((r) => setTimeout(r, 150));
     expect(owner.state!.schedule!.lastApplied).toBe(snap.state.schedule!.lastApplied);
     expect(owner.state!.schedule!.lastInserted).toBe(snap.state.schedule!.lastInserted);
+    owner.close();
+  });
+});
+
+describe('private themes & branding', () => {
+  it('keeps a locked theme hidden until the fixed code unlocks it for that show only', async () => {
+    await ctx.close();
+    await start({ themeUnlockCode: 'Winter-2026' });
+    const a = await createShow();
+    const b = await createShow();
+    const surface = a.owner.state!.surfaces[0]!.id;
+    // refused while locked
+    const before = await a.owner.cmd({
+      t: 'surface.setScene',
+      surfaceIds: [surface],
+      themeId: 'winter',
+      sceneId: 'snowfall',
+    });
+    expect(before.type).toBe('nack');
+    expect((await a.owner.cmd({ t: 'theme.unlock', code: 'wrong' })).type).toBe('nack');
+    // case, spaces and dashes do not matter
+    expect((await a.owner.cmd({ t: 'theme.unlock', code: 'winter 2026' })).type).toBe('ack');
+    await a.owner.wait((m) => m.type === 'snapshot' && !!m.state.unlocked?.includes('winter'));
+    const after = await a.owner.cmd({
+      t: 'surface.setScene',
+      surfaceIds: [surface],
+      themeId: 'winter',
+      sceneId: 'snowfall',
+    });
+    expect(after.type).toBe('ack');
+    // the other show still cannot use it
+    const other = await b.owner.cmd({
+      t: 'surface.setScene',
+      surfaceIds: [b.owner.state!.surfaces[0]!.id],
+      themeId: 'winter',
+      sceneId: 'snowfall',
+    });
+    expect(other.type).toBe('nack');
+    a.owner.close();
+    b.owner.close();
+  });
+
+  it('refuses unlocking when the server has no code and limits attempts', async () => {
+    const { owner } = await createShow();
+    expect((await owner.cmd({ t: 'theme.unlock', code: 'anything' })).type).toBe('nack');
+    for (let i = 0; i < 8; i++) await owner.cmd({ t: 'theme.unlock', code: `x${i}` });
+    const r = await owner.cmd({ t: 'theme.unlock', code: 'again' });
+    expect(r.type === 'nack' && r.code).toBe('rate_limited');
+    owner.close();
+  });
+
+  it('stores branding texts and a logo for the show and removes them again', async () => {
+    const { owner, ownerToken } = await createShow();
+    expect((await owner.cmd({ t: 'brand.set', title: 'Hello', subtitle: 'World' })).type).toBe('ack');
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    );
+    const up = await fetch(`http://${base}/api/brand/logo?aspect=2`, {
+      method: 'POST',
+      headers: { 'content-type': 'image/png', authorization: `Bearer ${ownerToken}` },
+      body: png,
+    });
+    expect(up.status).toBe(201);
+    const { id } = (await up.json()) as { id: string };
+    await owner.wait((m) => m.type === 'snapshot' && m.state.brand?.logoId === id);
+    expect(owner.state!.brand).toMatchObject({ title: 'Hello', subtitle: 'World', logoAspect: 2 });
+    const got = await fetch(`http://${base}/api/brand/logo/${id}`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(got.status).toBe(200);
+    expect(await fetch(`http://${base}/api/brand/logo/${id}`).then((r) => r.status)).toBe(401);
+    expect((await owner.cmd({ t: 'brand.clear' })).type).toBe('ack');
+    await owner.wait((m) => m.type === 'snapshot' && m.state.brand === null);
+    const gone = await fetch(`http://${base}/api/brand/logo/${id}`, {
+      headers: { authorization: `Bearer ${ownerToken}` },
+    });
+    expect(gone.status).toBe(404);
     owner.close();
   });
 });

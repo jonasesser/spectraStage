@@ -597,6 +597,24 @@ export const SessionStateSchema = z.object({
     .nullable()
     .optional(),
   schedule: ScheduleSchema.optional(),
+  /** Private themes unlocked for this show with the server's fixed code. */
+  unlocked: z.array(id).max(16).optional(),
+  /**
+   * Private branding for this show only (never part of a theme): texts and a logo that branded
+   * scenes show. Temporary – removed with its files at `until`.
+   */
+  brand: z
+    .object({
+      title: z.string().max(80),
+      subtitle: z.string().max(120),
+      footer: z.string().max(80).optional(),
+      logoId: z.string().max(40).nullable(),
+      /** Logo aspect (w / h), known after upload. */
+      logoAspect: z.number().min(0.05).max(20).optional(),
+      until: z.number(),
+    })
+    .nullable()
+    .optional(),
   devices: z.array(DeviceSchema),
   controllers: z.array(ControllerSchema),
   lastChange: z.object({ actor: z.string(), at: z.number(), summary: z.string() }).nullable(),
@@ -632,6 +650,20 @@ export const CommandSchema = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('object.delete'), id: z.string().max(40) }),
   z.object({ t: z.literal('video.delete'), id: z.string().max(40) }),
+  /** Unlock private themes for this show (checked on the server against its fixed code). */
+  z.object({ t: z.literal('theme.unlock'), code: z.string().min(1).max(64) }),
+  /** Lock private themes again (surfaces using them fall back to the default theme). */
+  z.object({ t: z.literal('theme.lock') }),
+  /** Private branding texts (the logo is uploaded separately); `until` = when it is removed. */
+  z.object({
+    t: z.literal('brand.set'),
+    title: z.string().max(80).optional(),
+    subtitle: z.string().max(120).optional(),
+    footer: z.string().max(80).optional(),
+    until: z.number().optional(),
+  }),
+  z.object({ t: z.literal('brand.clear') }),
+  z.object({ t: z.literal('brand.removeLogo') }),
   /** Replace a built-in sound (null = back to the default). */
   z.object({
     t: z.literal('sound.choose'),
@@ -883,6 +915,8 @@ export const OWNER_ONLY: ReadonlySet<CommandType> = new Set<CommandType>([
   'device.reject',
   'device.remove',
   'controller.remove',
+  'theme.unlock',
+  'theme.lock',
 ]);
 
 // ---------------------------------------------------------------------------

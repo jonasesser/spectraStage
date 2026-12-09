@@ -33,3 +33,29 @@ Register it in `packages/catalog/src/manifests.ts` and `packages/catalog/src/run
   computes the route across the stage and the pose.
 - `SoundApi`: procedural `whoosh`, `ooh`, `chime`, `knock`, `rumble`, `pop`, `flutter`, `scuttle`,
   `arpeggio`, `ambience`.
+
+## Private themes and branding
+
+- `locked: true` in a manifest makes a theme **private**: it is hidden in every picker and refused
+  by the server until the show was unlocked with the server's fixed code (`THEME_UNLOCK_CODE`,
+  Settings → Private theme). Unlocking applies to that one show only.
+- A private theme stays **neutral** in the repository. Names, slogans and logos never go into theme
+  code: they live in the show's own branding (`state.brand`: title, second line, small line, logo),
+  entered in Settings → Own branding and **deleted automatically** on the chosen day (default: three
+  days). Scenes read it through `s.brand` (`title()`, `subtitle()`, `footer()`, `logo()`).
+- Text parameters (`type: 'text'`, ≤ 64 characters) are available for short inputs such as links.
+
+## Played in across the room
+
+One-shot scenes with `world: true` play on **every** side. With `overlay: 'keep'` they lie over the
+running scene (canvas scenes get a transparent canvas then). The winter theme's comet, present and
+snowballs use the folded room (`s.world.room`) to paint things in the air where the audience sees
+them – on the front wall at take-off, over the ceiling, on the back wall when they land – and every
+side catches their light as they pass.
+
+## Embedded YouTube videos
+
+`basic/youtube` lays a YouTube player over the projector picture (an iframe bent onto the four
+corners of its place on the surface, through the projector pose or corner calibration) and keeps it
+in step with the show clock. It cannot go through WebGL: masks, soft edges and mesh fine-tuning do
+not apply to it. For exact projection, upload the video file instead (play-in videos).

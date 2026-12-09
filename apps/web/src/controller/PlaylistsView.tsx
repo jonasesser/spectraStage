@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
+import { shownThemes } from '../lib/themes.ts';
 import { defaultParams, type Playlist, type PlaylistItem, type SessionState } from '@spectrastage/shared';
 import { useT, type Tr } from '../lib/i18n.tsx';
 import { uuid } from '../lib/storage.ts';
@@ -76,7 +77,7 @@ export function PlaylistsView() {
       <section className="panel">
         <h2>{L('Templates', 'Vorlagen')}</h2>
         <div className="list">
-          {catalog.themes.flatMap((t) =>
+          {shownThemes().flatMap((t) =>
             t.playlistTemplates.map((tpl) => (
               <div key={`${t.id}/${tpl.id}`} className="list-item">
                 <span aria-hidden="true">{t.icon}</span>
@@ -241,7 +242,7 @@ function PlaylistEditor({
                     });
                 }}
               >
-                {catalog.themes.map((t) => (
+                {shownThemes().map((t) => (
                   <optgroup key={t.id} label={L.text(t.name)}>
                     {t.scenes.map((s) => (
                       <option key={s.id} value={`${t.id}/${s.id}`}>
@@ -438,7 +439,7 @@ function TimedCues({
   const themeEffects = (catalog.get(item.scene.themeId)?.effects ?? []).filter(
     (e) => !kidsSafe || e.childSafe,
   );
-  const allEffects = catalog.themes.flatMap((t) =>
+  const allEffects = shownThemes().flatMap((t) =>
     t.effects.filter((e) => !kidsSafe || e.childSafe).map((e) => ({ t, e })),
   );
   const set = (i: number, patch: Partial<NonNullable<PlaylistItem['cues']>[number]>) =>

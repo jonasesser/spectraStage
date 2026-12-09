@@ -974,3 +974,21 @@ describe('played in over the running scene', () => {
     expect(activeSceneFor(b2, s.playlists, b2.insert!.startedAt + 5000)?.scene.sceneId).toBe('b');
   });
 });
+
+describe('embedded videos', () => {
+  it('finds the YouTube id in links of every kind', async () => {
+    const { youtubeId } = await import('./embed.ts');
+    for (const u of [
+      'dQw4w9WgXcQ',
+      'https://www.youtube.com/watch?v=dQw4w9WgXcQ',
+      'https://youtube.com/watch?feature=share&v=dQw4w9WgXcQ&t=10',
+      'https://youtu.be/dQw4w9WgXcQ?si=abc',
+      'https://www.youtube.com/embed/dQw4w9WgXcQ',
+      'https://www.youtube.com/shorts/dQw4w9WgXcQ',
+      'https://www.youtube.com/live/dQw4w9WgXcQ',
+    ])
+      expect(youtubeId(u)).toBe('dQw4w9WgXcQ');
+    expect(youtubeId('https://example.com/watch?v=dQw4w9WgXcQ')).toBeNull();
+    expect(youtubeId('')).toBeNull();
+  });
+});

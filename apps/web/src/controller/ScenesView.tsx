@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
+import { shownThemes } from '../lib/themes.ts';
 import {
   activeSceneFor,
   sanitizeParams,
@@ -50,7 +51,7 @@ export function ScenesView() {
     }),
   );
   const kinds = new Set(targets.map((s) => s.kind));
-  const worlds = theme.scenes.filter((sc) => sc.world);
+  const worlds = theme.scenes.filter((sc) => sc.world && !sc.oneShotSec);
   const oneShots = theme.scenes.filter((sc) => sc.oneShotSec);
   const scenes = [...theme.scenes.filter((sc) => !sc.world && !sc.oneShotSec)].sort((a, b) => {
     const sa = a.kinds.some((k) => kinds.has(k)) ? 0 : 1;
@@ -106,7 +107,7 @@ export function ScenesView() {
         </div>
       </section>
       <div className="row">
-        {catalog.themes.map((t) => (
+        {shownThemes().map((t) => (
           <button
             key={t.id}
             className={`chip${t.id === theme.id ? ' on' : ''}`}
@@ -304,7 +305,8 @@ function InsertPanel({
   // without a selection: the main wall
   const main = state.surfaces.find((s) => s.role === 'main') ?? state.surfaces.find((s) => s.kind === 'wall');
   // rehearsed shows play only on their own sides (the others keep their programme)
-  const own = sc?.sides ? surfacesForSides(state.surfaces, sc.sides) : [];
+  // world one-shots (e.g. something flying across the room) play on every side
+  const own = sc?.world ? state.surfaces : sc?.sides ? surfacesForSides(state.surfaces, sc.sides) : [];
   const on = own.length ? own : main ? [main] : [];
   const [, tick] = useState(0);
   const now = store.conn.clock.now();
@@ -621,6 +623,15 @@ export function ParamControl({
           />
         </label>
       );
+    case 'text':
+      return (
+        <TextParam
+          label={L.text(def.label)}
+          value={typeof value === 'string' ? value : def.default}
+          placeholder={def.placeholder}
+          onChange={onChange}
+        />
+      );
     case 'photo':
       return (
         <PhotoPicker
@@ -720,5 +731,34 @@ function PhotoPicker({
         </div>
       )}
     </div>
+  );
+}
+
+/** A short text parameter: sent when the field is left (or Enter), not on every key. */
+function TextParam({
+  label,
+  value,
+  placeholder,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  placeholder?: string;
+  onChange: (v: string) => void;
+}) {
+  const [v, setV] = useState(value);
+  useEffect(() => setV(value), [value]);
+  return (
+    <label>
+      {label}
+      <input
+        value={v}
+        maxLength={64}
+        placeholder={placeholder}
+        onChange={(e) => setV(e.target.value)}
+        onBlur={() => v !== value && onChange(v.trim())}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+      />
+    </label>
   );
 }

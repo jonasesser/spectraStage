@@ -1,6 +1,7 @@
 import { ZombieCam } from './ZombieCam.tsx';
 import { useContext, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
+import { shownThemes } from '../lib/themes.ts';
 import {
   activeSceneFor,
   playlistPosition,
@@ -111,9 +112,9 @@ export function LiveView() {
       <SurfacePicker state={state} L={L} />
       <BoostPanel state={state} L={L} />
 
-      {catalog.themes.length > 1 && (
+      {shownThemes().length > 1 && (
         <div className="row" role="group" aria-label={L('Theme', 'Thema')}>
-          {catalog.themes.map((t) => (
+          {shownThemes().map((t) => (
             <button
               key={t.id}
               className={`chip${t.id === theme.id ? ' on' : ''}`}

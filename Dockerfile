@@ -14,6 +14,7 @@ COPY packages/engine/package.json packages/engine/
 COPY packages/catalog/package.json packages/catalog/
 COPY themes/halloween/package.json themes/halloween/
 COPY themes/basic/package.json themes/basic/
+COPY themes/winter/package.json themes/winter/
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build \

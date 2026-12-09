@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
+import { hasPrivateThemes, shownThemes } from '../lib/themes.ts';
 import { formatCode } from '@spectrastage/shared';
 import { useLang, useT, type Tr } from '../lib/i18n.tsx';
 import { api } from '../lib/api.ts';
@@ -53,7 +54,7 @@ export function SettingsView() {
             value={state.defaultThemeId}
             onChange={(e) => store.send({ t: 'session.setDefaultTheme', themeId: e.target.value })}
           >
-            {catalog.themes.map((t) => (
+            {shownThemes().map((t) => (
               <option key={t.id} value={t.id}>
                 {t.icon} {L.text(t.name)}
               </option>
@@ -61,6 +62,9 @@ export function SettingsView() {
           </select>
         </label>
       </section>
+
+      {hasPrivateThemes && <PrivateTheme L={L} />}
+      {(state.unlocked?.length ?? 0) > 0 || state.brand ? <Branding L={L} /> : null}
 
       <section className="panel stack">
         <h2>{L('Sound', 'Ton')}</h2>
@@ -420,7 +424,7 @@ export function RecoveryKeySheet({ onClose }: { onClose: () => void }) {
 function AmbientSettings({ L }: { L: Tr }) {
   const store = useStore();
   const { state } = useShow();
-  const actors = catalog.themes.flatMap((t) =>
+  const actors = shownThemes().flatMap((t) =>
     t.actors.filter((a) => !state.kidsSafe || a.childSafe).map((a) => ({ t, a })),
   );
   const amb = state.ambient;
@@ -524,5 +528,231 @@ function SafetyChecklist({ L }: { L: Tr }) {
         </label>
       ))}
     </div>
+  );
+}
+
+/**
+ * Private themes: unlocked for this show with the fixed code set on the server. The code is
+ * never stored in the show; locking again hides the themes.
+ */
+function PrivateTheme({ L }: { L: Tr }) {
+  const store = useStore();
+  const { state, role } = useShow();
+  const [code, setCode] = useState('');
+  const open = (state.unlocked?.length ?? 0) > 0;
+  if (role !== 'owner') return null;
+  return (
+    <section className="panel stack">
+      <h2>{L('Private theme', 'Privates Thema')}</h2>
+      {open ? (
+        <>
+          <p className="muted small" style={{ margin: 0 }}>
+            {L(
+              'Unlocked for this show. Other shows do not see it.',
+              'Für diese Show freigeschaltet. Andere Shows sehen es nicht.',
+            )}
+          </p>
+          <button className="btn" onClick={() => store.send({ t: 'theme.lock' })}>
+            {L('Lock again', 'Wieder sperren')}
+          </button>
+        </>
+      ) : (
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (!code.trim()) return;
+            void store
+              .send({ t: 'theme.unlock', code: code.trim() }, (r) =>
+                r.code === 'wrong_code'
+                  ? L('Wrong code', 'Falscher Code')
+                  : r.code === 'rate_limited'
+                    ? L(
+                        'Too many attempts – wait a few minutes',
+                        'Zu viele Versuche – ein paar Minuten warten',
+                      )
+                    : (r.message ?? 'Error'),
+              )
+              .then((ok) => ok && setCode(''));
+          }}
+        >
+          <input
+            type="password"
+            autoComplete="off"
+            placeholder={L('Unlock code', 'Freischalt-Code')}
+            value={code}
+            onChange={(e) => setCode(e.target.value.slice(0, 64))}
+            style={{ flex: 1 }}
+          />
+          <button className="btn primary" type="submit">
+            {L('Unlock', 'Freischalten')}
+          </button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+const day = (ms: number) => {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+};
+
+/**
+ * Private branding of this show: texts and a logo for the branded scenes. Stored only for this
+ * show on the server and removed automatically on the chosen day (or right away).
+ */
+function Branding({ L }: { L: Tr }) {
+  const store = useStore();
+  const { state } = useShow();
+  const b = state.brand;
+  const [title, setTitle] = useState(b?.title ?? '');
+  const [subtitle, setSubtitle] = useState(b?.subtitle ?? '');
+  const [footer, setFooter] = useState(b?.footer ?? '');
+  const [msg, setMsg] = useState<string | null>(null);
+  useEffect(() => {
+    setTitle(b?.title ?? '');
+    setSubtitle(b?.subtitle ?? '');
+    setFooter(b?.footer ?? '');
+  }, [b?.title, b?.subtitle, b?.footer]);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  useEffect(() => {
+    if (!b?.logoId) return setLogoUrl(null);
+    let url: string | null = null;
+    let gone = false;
+    void fetch(`/api/brand/logo/${encodeURIComponent(b.logoId)}`, {
+      headers: { authorization: `Bearer ${store.conn.authToken}` },
+    })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!blob || gone) return;
+        url = URL.createObjectURL(blob);
+        setLogoUrl(url);
+      });
+    return () => {
+      gone = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [b?.logoId, store]);
+
+  const save = (patch: { title?: string; subtitle?: string; footer?: string; until?: number }) =>
+    store.send({ t: 'brand.set', ...patch });
+
+  const onLogo = async (f: File) => {
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(f.type))
+      return setMsg(L('Only PNG, JPEG or WebP', 'Nur PNG, JPEG oder WebP'));
+    if (f.size > 3 * 1024 * 1024) return setMsg(L('Max. 3 MB', 'Max. 3 MB'));
+    const aspect = await new Promise<number>((res) => {
+      const img = new Image();
+      img.onload = () => res(img.naturalWidth / Math.max(1, img.naturalHeight));
+      img.onerror = () => res(1);
+      img.src = URL.createObjectURL(f);
+    });
+    setMsg(L('Uploading …', 'Lade hoch …'));
+    const r = await fetch(`/api/brand/logo?aspect=${aspect.toFixed(3)}`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${store.conn.authToken}`, 'content-type': f.type },
+      body: f,
+    }).catch(() => null);
+    setMsg(r?.ok ? null : L('Upload failed', 'Hochladen fehlgeschlagen'));
+  };
+
+  return (
+    <section className="panel stack">
+      <h2>{L('Private branding', 'Eigenes Branding')}</h2>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'Texts and logo for the greeting scenes – only in this show, deleted automatically on the day below.',
+          'Texte und Logo für die Gruß-Szenen – nur in dieser Show, wird am unten gewählten Tag automatisch gelöscht.',
+        )}
+      </p>
+      <label>
+        {L('Headline', 'Überschrift')}
+        <input
+          value={title}
+          maxLength={80}
+          placeholder={L('Merry Christmas', 'Frohe Weihnachten')}
+          onChange={(e) => setTitle(e.target.value)}
+          onBlur={() => title !== (b?.title ?? '') && save({ title })}
+        />
+      </label>
+      <label>
+        {L('Second line', 'Zweite Zeile')}
+        <input
+          value={subtitle}
+          maxLength={120}
+          placeholder={L('and a successful new year', 'und ein erfolgreiches neues Jahr')}
+          onChange={(e) => setSubtitle(e.target.value)}
+          onBlur={() => subtitle !== (b?.subtitle ?? '') && save({ subtitle })}
+        />
+      </label>
+      <label>
+        {L('Small line (e.g. team or name)', 'Kleine Zeile (z. B. Team oder Name)')}
+        <input
+          value={footer}
+          maxLength={80}
+          onChange={(e) => setFooter(e.target.value)}
+          onBlur={() => footer !== (b?.footer ?? '') && save({ footer })}
+        />
+      </label>
+      <div className="row" style={{ alignItems: 'center' }}>
+        {logoUrl && (
+          <img
+            src={logoUrl}
+            alt=""
+            style={{ maxHeight: 56, maxWidth: 160, background: '#111', padding: 6, borderRadius: 6 }}
+          />
+        )}
+        <label className="btn" style={{ cursor: 'pointer' }}>
+          {b?.logoId ? L('Replace logo', 'Logo ersetzen') : L('Upload logo', 'Logo hochladen')}
+          <input
+            type="file"
+            accept="image/png,image/jpeg,image/webp"
+            hidden
+            onChange={(e) => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (f) void onLogo(f);
+            }}
+          />
+        </label>
+        {b?.logoId && (
+          <button className="btn" onClick={() => store.send({ t: 'brand.removeLogo' })}>
+            {L('Remove logo', 'Logo entfernen')}
+          </button>
+        )}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'Tip: a white or light logo on a transparent background (PNG) works best on the wall.',
+          'Tipp: ein weißes/helles Logo mit transparentem Hintergrund (PNG) wirkt an der Wand am besten.',
+        )}
+      </p>
+      {msg && <p className="safety-note">{msg}</p>}
+      <label>
+        {L('Delete automatically on', 'Automatisch löschen am')}
+        <input
+          type="date"
+          value={day(b?.until ?? Date.now() + 3 * 86400_000)}
+          min={day(Date.now())}
+          onChange={(e) => {
+            const [y, m, d] = e.target.value.split('-').map(Number);
+            if (y && m && d) void save({ until: new Date(y, m - 1, d, 23, 59).getTime() });
+          }}
+        />
+      </label>
+      {b && (
+        <button
+          className="btn danger"
+          onClick={() =>
+            window.confirm(L('Delete texts and logo now?', 'Texte und Logo jetzt löschen?')) &&
+            store.send({ t: 'brand.clear' })
+          }
+        >
+          {L('Delete branding now', 'Branding jetzt löschen')}
+        </button>
+      )}
+    </section>
   );
 }

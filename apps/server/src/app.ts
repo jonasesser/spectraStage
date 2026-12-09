@@ -81,7 +81,8 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     'audio/webm',
     'audio/flac',
   ];
-  for (const type of ['video/mp4', 'video/webm', 'video/quicktime', ...AUDIO_TYPES])
+  const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+  for (const type of ['video/mp4', 'video/webm', 'video/quicktime', ...AUDIO_TYPES, ...IMAGE_TYPES])
     app.addContentTypeParser(type, (_req, payload, done) => done(null, payload));
 
   await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
@@ -94,7 +95,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     reply.header('Permissions-Policy', 'camera=(self), microphone=(), geolocation=()');
     reply.header(
       'Content-Security-Policy',
-      "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; connect-src 'self' ws: wss: data: blob: https://generativelanguage.googleapis.com https://api.openai.com; worker-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'",
+      "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; media-src 'self' blob:; connect-src 'self' ws: wss: data: blob: https://generativelanguage.googleapis.com https://api.openai.com; worker-src 'self' blob:; frame-src https://www.youtube-nocookie.com https://www.youtube.com; frame-ancestors 'none'; base-uri 'none'",
     );
     return payload;
   });
@@ -386,6 +387,61 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       .header('Content-Type', type)
       .header('Content-Length', statSync(file).size)
       .header('Cache-Control', 'private, max-age=86400')
+      .send(createReadStream(file));
+  });
+
+  // Logo of the show's private branding (temporary; removed with the branding).
+  const LOGO_MAX = 3 * 1024 * 1024;
+  app.post('/api/brand/logo', { bodyLimit: LOGO_MAX }, async (req, reply) => {
+    const row = auth(req, ['owner', 'controller']);
+    if (!limiter.take('rest', clientIp(req, config))) return tooMany(reply);
+    const q = z.object({ aspect: z.coerce.number().min(0.05).max(20).default(1) }).parse(req.query);
+    const mime = String(req.headers['content-type'] ?? '')
+      .split(';')[0]!
+      .trim();
+    if (!IMAGE_TYPES.includes(mime)) throw new HubError(415, 'unsupported', 'Only png / jpeg / webp');
+    const id = randomBytes(9).toString('base64url');
+    mkdirSync(videoDir(row.session_id), { recursive: true });
+    const file = videoFile(row.session_id, `l-${id}`);
+    let n = 0;
+    const count = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        n += chunk.length;
+        cb(n > LOGO_MAX ? new Error('too large') : null, chunk);
+      },
+    });
+    try {
+      await pipeline(req.body as NodeJS.ReadableStream, count, createWriteStream(file));
+    } catch {
+      rmSync(file, { force: true });
+      throw new HubError(413, 'too_large', 'Logo too large');
+    }
+    createWriteStream(`${file}.type`).end(mime);
+    if (!hub.setLogo(row.session_id, id, q.aspect)) {
+      rmSync(file, { force: true });
+      throw new HubError(404, 'not_found', 'Show not found');
+    }
+    return reply.code(201).send({ id });
+  });
+
+  app.get('/api/brand/logo/:id', async (req, reply) => {
+    const row = auth(req, ['owner', 'controller', 'device']);
+    const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
+    const st = hub.getState(row.session_id);
+    const file = videoFile(row.session_id, `l-${id}`);
+    if (st?.brand?.logoId !== id || !existsSync(file))
+      return reply.code(404).send({ error: 'not_found', message: 'Logo not found' });
+    let type = 'image/png';
+    try {
+      type =
+        (await import('node:fs/promises').then((f) => f.readFile(`${file}.type`, 'utf8'))).trim() || type;
+    } catch {
+      /* default */
+    }
+    return reply
+      .header('Content-Type', type)
+      .header('Content-Length', statSync(file).size)
+      .header('Cache-Control', 'private, no-store')
       .send(createReadStream(file));
   });
 

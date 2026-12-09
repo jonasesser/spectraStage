@@ -1,0 +1,564 @@
+/**
+ * Shared building blocks of the winter theme: colour moods, pre-rendered light sprites (fast:
+ * thousands of soft lights per frame are plain drawImage calls), the window of a surface into the
+ * shared world (stage meters) and the world-wide snowfall.
+ *
+ * Everything is a pure function of (time, world seed, params, size) – several projectors that
+ * show parts of the same world draw exactly the same flakes, lights and lines.
+ */
+import { createRng, type BBox } from '@spectrastage/shared';
+import type { DrawState } from '@spectrastage/engine';
+import { hash01, memo, TAU } from '@spectrastage/engine';
+
+// ---------------------------------------------------------------------------
+// Params & colours
+// ---------------------------------------------------------------------------
+
+export function num(s: DrawState, key: string, d: number): number {
+  const v = s.params[key];
+  return typeof v === 'number' && Number.isFinite(v) ? v : d;
+}
+
+export function bool(s: DrawState, key: string, d: boolean): boolean {
+  const v = s.params[key];
+  return typeof v === 'boolean' ? v : d;
+}
+
+export function str(s: DrawState, key: string, d: string): string {
+  const v = s.params[key];
+  return typeof v === 'string' ? v : d;
+}
+
+export interface Mood {
+  /** Night background, top and bottom (kept very dark: dark = no light on the wall). */
+  bgTop: string;
+  bgBottom: string;
+  /** Main line / light colour (gold, silver …). */
+  main: string;
+  /** Brighter highlight of it. */
+  hi: string;
+  /** Second, deeper colour. */
+  deep: string;
+  /** A small accent (used sparingly). */
+  accent: string;
+  /** Snow and stars. */
+  snow: string;
+  /** Bokeh colours. */
+  lights: string[];
+}
+
+export const MOODS: Record<string, Mood> = {
+  gold: {
+    bgTop: '#010208',
+    bgBottom: '#06101f',
+    main: '#e9c37a',
+    hi: '#fff1d2',
+    deep: '#a77a32',
+    accent: '#f6dca0',
+    snow: '#f4f7ff',
+    lights: ['#ffd78a', '#ffe9be', '#f3b765', '#fff4dc', '#e7c17c'],
+  },
+  silver: {
+    bgTop: '#010309',
+    bgBottom: '#061224',
+    main: '#cfe0ff',
+    hi: '#ffffff',
+    deep: '#6f8fc8',
+    accent: '#9fc4ff',
+    snow: '#ffffff',
+    lights: ['#cfe0ff', '#ffffff', '#9fc4ff', '#e3ecff', '#b9d0ff'],
+  },
+  warm: {
+    bgTop: '#030104',
+    bgBottom: '#120a10',
+    main: '#ffd29a',
+    hi: '#fff4e4',
+    deep: '#c2733a',
+    accent: '#d8424f',
+    snow: '#fff8f0',
+    lights: ['#ffcf8f', '#fff0d8', '#ffb36b', '#e8545f', '#ffe1b0'],
+  },
+  blue: {
+    bgTop: '#00030c',
+    bgBottom: '#03183a',
+    main: '#e9c37a',
+    hi: '#ffffff',
+    deep: '#2d5fb5',
+    accent: '#7fb2ff',
+    snow: '#eef5ff',
+    lights: ['#7fb2ff', '#ffffff', '#e9c37a', '#a9cbff', '#ffe3a8'],
+  },
+};
+
+export function mood(s: DrawState): Mood {
+  return MOODS[str(s, 'mood', 'gold')] ?? MOODS.gold!;
+}
+
+export function speedOf(s: DrawState): number {
+  return num(s, 'speed', 1);
+}
+
+/** rgba() from #rrggbb. */
+export function rgba(hex: string, a: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${Math.max(0, Math.min(1, a))})`;
+}
+
+export function mix(a: string, b: string, t: number): string {
+  const x = parseInt(a.slice(1), 16);
+  const y = parseInt(b.slice(1), 16);
+  const c = (sh: number) => Math.round(((x >> sh) & 255) * (1 - t) + ((y >> sh) & 255) * t);
+  return `#${((1 << 24) | (c(16) << 16) | (c(8) << 8) | c(0)).toString(16).slice(1)}`;
+}
+
+export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
+export const smooth = (a: number, b: number, v: number) => {
+  const t = clamp01((v - a) / (b - a));
+  return t * t * (3 - 2 * t);
+};
+export const easeOut = (t: number) => 1 - Math.pow(1 - clamp01(t), 3);
+export const easeInOut = (t: number) => {
+  const x = clamp01(t);
+  return x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+};
+export const mod = (a: number, n: number) => ((a % n) + n) % n;
+
+// ---------------------------------------------------------------------------
+// Sprites (pre-rendered once per colour)
+// ---------------------------------------------------------------------------
+
+export type SpriteKind = 'dot' | 'bokeh' | 'flake' | 'star' | 'glow';
+const SPRITE_PX = 128;
+const sprites = new Map<string, HTMLCanvasElement>();
+
+/** A soft light sprite (128 px square, centred). */
+export function sprite(kind: SpriteKind, color: string): HTMLCanvasElement {
+  const key = `${kind}|${color}`;
+  let c = sprites.get(key);
+  if (c) return c;
+  c = document.createElement('canvas');
+  c.width = c.height = SPRITE_PX;
+  const g = c.getContext('2d')!;
+  const m = SPRITE_PX / 2;
+  if (kind === 'dot' || kind === 'glow') {
+    const gr = g.createRadialGradient(m, m, 0, m, m, m);
+    if (kind === 'dot') {
+      gr.addColorStop(0, rgba('#ffffff', 1));
+      gr.addColorStop(0.18, rgba(color, 0.95));
+      gr.addColorStop(0.45, rgba(color, 0.28));
+      gr.addColorStop(1, rgba(color, 0));
+    } else {
+      gr.addColorStop(0, rgba(color, 0.55));
+      gr.addColorStop(0.35, rgba(color, 0.2));
+      gr.addColorStop(1, rgba(color, 0));
+    }
+    g.fillStyle = gr;
+    g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
+  } else if (kind === 'bokeh') {
+    // out-of-focus light: flat disc with a slightly brighter rim and soft edge
+    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.96);
+    gr.addColorStop(0, rgba(color, 0.32));
+    gr.addColorStop(0.72, rgba(color, 0.38));
+    gr.addColorStop(0.88, rgba(color, 0.55));
+    gr.addColorStop(0.95, rgba(color, 0.2));
+    gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr;
+    g.beginPath();
+    g.arc(m, m, m * 0.96, 0, TAU);
+    g.fill();
+  } else if (kind === 'flake') {
+    // a six-armed ice crystal with a soft core
+    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.5);
+    gr.addColorStop(0, rgba(color, 0.9));
+    gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
+    g.strokeStyle = rgba(color, 0.95);
+    g.lineCap = 'round';
+    g.lineWidth = SPRITE_PX * 0.035;
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU;
+      const ex = m + Math.cos(a) * m * 0.9;
+      const ey = m + Math.sin(a) * m * 0.9;
+      g.beginPath();
+      g.moveTo(m, m);
+      g.lineTo(ex, ey);
+      for (const k of [0.45, 0.68]) {
+        const bx = m + Math.cos(a) * m * 0.9 * k;
+        const by = m + Math.sin(a) * m * 0.9 * k;
+        for (const sd of [-1, 1]) {
+          const ba = a + sd * 0.75;
+          g.moveTo(bx, by);
+          g.lineTo(bx + Math.cos(ba) * m * 0.22, by + Math.sin(ba) * m * 0.22);
+        }
+      }
+      g.stroke();
+    }
+  } else {
+    // twinkling star: bright core with four long rays
+    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.35);
+    gr.addColorStop(0, rgba('#ffffff', 1));
+    gr.addColorStop(0.3, rgba(color, 0.8));
+    gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
+    for (const [dx, dy, len] of [
+      [1, 0, 1],
+      [0, 1, 1],
+      [0.7071, 0.7071, 0.45],
+      [0.7071, -0.7071, 0.45],
+    ] as const) {
+      const lg = g.createLinearGradient(
+        m - dx * m * len,
+        m - dy * m * len,
+        m + dx * m * len,
+        m + dy * m * len,
+      );
+      lg.addColorStop(0, rgba(color, 0));
+      lg.addColorStop(0.5, rgba('#ffffff', 0.9));
+      lg.addColorStop(1, rgba(color, 0));
+      g.strokeStyle = lg;
+      g.lineWidth = SPRITE_PX * 0.025;
+      g.beginPath();
+      g.moveTo(m - dx * m * len, m - dy * m * len);
+      g.lineTo(m + dx * m * len, m + dy * m * len);
+      g.stroke();
+    }
+  }
+  sprites.set(key, c);
+  return c;
+}
+
+/** Draw a sprite centred at (x, y) with radius r (px). */
+export function blit(
+  g: CanvasRenderingContext2D,
+  kind: SpriteKind,
+  color: string,
+  x: number,
+  y: number,
+  r: number,
+  alpha = 1,
+  rot = 0,
+): void {
+  if (r <= 0.2 || alpha <= 0.003) return;
+  g.globalAlpha = Math.min(1, alpha);
+  if (rot) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.drawImage(sprite(kind, color), -r, -r, r * 2, r * 2);
+    g.restore();
+  } else g.drawImage(sprite(kind, color), x - r, y - r, r * 2, r * 2);
+  g.globalAlpha = 1;
+}
+
+// ---------------------------------------------------------------------------
+// The shared world
+// ---------------------------------------------------------------------------
+
+export type Role = 'main' | 'side' | 'ground' | 'ceiling';
+
+export interface View {
+  /** This surface's window into the world (stage meters, y down). */
+  r: BBox;
+  ppm: number;
+  role: Role;
+  /** Index among surfaces of the same role. */
+  idx: number;
+  /** The main wall (the centrepiece lives here). */
+  main: BBox;
+  /** All walls together (main + side walls). */
+  walls: BBox;
+  /** Room mode: the walls go around, `w` meters after `x` the world repeats. */
+  wrap: { x: number; w: number } | null;
+  /** Shared seed (same on every surface and PC). */
+  seed: number;
+  /** World meters → pixels of this surface. */
+  X(x: number): number;
+  Y(y: number): number;
+  /** The x positions (world) under which something at x shows here (room mode wraps). */
+  xs(x: number, rad: number): number[];
+}
+
+export function view(s: DrawState): View {
+  const w = s.world;
+  const ppm = s.ppm > 0 ? s.ppm : 100;
+  const fallback: BBox = { x: 0, y: 0, w: s.w / ppm, h: s.h / ppm };
+  const r = w?.self.rect ?? fallback;
+  const role: Role = (w?.self.role as Role | undefined) ?? (s.kind === 'floor' ? 'ground' : 'main');
+  const wallsList =
+    w?.surfaces.filter((x) => x.role === 'main' || x.role === 'side').map((x) => x.rect) ?? [];
+  const main =
+    w?.surfaces.find((x) => x.role === 'main')?.rect ?? (role === 'main' ? r : (wallsList[0] ?? r));
+  const walls = wallsList.length
+    ? (() => {
+        const x0 = Math.min(...wallsList.map((q) => q.x));
+        const y0 = Math.min(...wallsList.map((q) => q.y));
+        const x1 = Math.max(...wallsList.map((q) => q.x + q.w));
+        const y1 = Math.max(...wallsList.map((q) => q.y + q.h));
+        return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+      })()
+    : r;
+  const wrap = w?.wrap && w.wrap.w > 0.5 ? w.wrap : null;
+  return {
+    r,
+    ppm,
+    role,
+    idx: w?.self.roleIndex ?? 0,
+    main,
+    walls,
+    wrap,
+    seed: (w?.seed ?? s.seed) >>> 0,
+    X: (x) => (x - r.x) * ppm,
+    Y: (y) => (y - r.y) * ppm,
+    xs(x, rad) {
+      if (!wrap) return x + rad > r.x && x - rad < r.x + r.w ? [x] : [];
+      const out: number[] = [];
+      const base = x - Math.floor((x - r.x + rad) / wrap.w) * wrap.w;
+      for (let k = 0; k < 3; k++) {
+        const xx = base + k * wrap.w;
+        if (xx - rad < r.x + r.w && xx + rad > r.x) out.push(xx);
+      }
+      return out;
+    },
+  };
+}
+
+/** Night background, continuous over the walls (by world height). */
+export function background(g: CanvasRenderingContext2D, s: DrawState, v: View, m: Mood, level = 1): void {
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, s.w, s.h);
+  if (level <= 0) return;
+  const k = num(s, 'glow', 0.5) * level;
+  if (k <= 0.01) return;
+  if (v.role === 'ground' || v.role === 'ceiling') {
+    const gr = g.createRadialGradient(s.w / 2, s.h / 2, 0, s.w / 2, s.h / 2, Math.max(s.w, s.h) * 0.75);
+    gr.addColorStop(0, rgba(m.bgBottom, k));
+    gr.addColorStop(1, rgba(m.bgTop, k));
+    g.fillStyle = gr;
+  } else {
+    const gr = g.createLinearGradient(0, v.Y(v.walls.y), 0, v.Y(v.walls.y + v.walls.h));
+    gr.addColorStop(0, rgba(m.bgTop, k));
+    gr.addColorStop(1, rgba(m.bgBottom, k));
+    g.fillStyle = gr;
+  }
+  g.fillRect(0, 0, s.w, s.h);
+}
+
+/** Twinkling stars in the upper part of the walls (or everywhere on the ceiling), world-fixed. */
+export function stars(
+  g: CanvasRenderingContext2D,
+  s: DrawState,
+  v: View,
+  m: Mood,
+  t: number,
+  perM2 = 1.2,
+  upTo = 0.55,
+): void {
+  const all = v.role === 'ceiling';
+  const top = all ? v.r.y : v.walls.y;
+  const span = all ? v.r.h : v.walls.h * upTo;
+  const cw = 1;
+  const x0 = Math.floor(v.r.x / cw) - 1;
+  const x1 = Math.ceil((v.r.x + v.r.w) / cw) + 1;
+  const px = Math.max(1.2, v.ppm * 0.012);
+  for (let c = x0; c <= x1; c++) {
+    const key = v.wrap ? mod(c, Math.max(1, Math.round(v.wrap.w / cw))) : c;
+    const n = Math.round(perM2 * span * cw * (0.5 + 0.5 * s.quality));
+    for (let i = 0; i < n; i++) {
+      const h = (k: number) => hash01(v.seed * 31 + key * 7919 + i * 104729 + k * 15485863 + (all ? 777 : 0));
+      const x = c * cw + h(1) * cw;
+      const y = top + h(2) * span;
+      if (y < v.r.y || y > v.r.y + v.r.h || x < v.r.x - 0.1 || x > v.r.x + v.r.w + 0.1) continue;
+      const tw = 0.45 + 0.55 * Math.sin(t * (0.6 + h(3) * 1.8) + h(4) * TAU);
+      const big = h(5) > 0.93;
+      const fade = all ? 1 : 1 - smooth(span * 0.6, span, y - top);
+      if (big) blit(g, 'star', m.hi, v.X(x), v.Y(y), px * 7, 0.55 * tw * fade);
+      else blit(g, 'dot', m.snow, v.X(x), v.Y(y), px * (1.6 + h(6) * 1.6), (0.3 + 0.5 * tw) * fade);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Snow over the whole world
+// ---------------------------------------------------------------------------
+
+interface Flake {
+  x: number;
+  y: number;
+  /** Fall speed m/s. */
+  v: number;
+  /** Radius m. */
+  r: number;
+  sway: number;
+  sf: number;
+  ph: number;
+  /** 0 far, 1 mid, 2 near (bokeh). */
+  layer: number;
+  crystal: boolean;
+}
+
+function cellFlakes(seed: number, key: number, n: number, cw: number): Flake[] {
+  const rng = createRng((seed ^ Math.imul(key + 1013, 2654435761)) >>> 0);
+  return Array.from({ length: n }, () => {
+    const lr = rng();
+    const layer = lr < 0.55 ? 0 : lr < 0.93 ? 1 : 2;
+    return {
+      x: rng() * cw,
+      y: rng(),
+      v: layer === 0 ? 0.18 + rng() * 0.12 : layer === 1 ? 0.32 + rng() * 0.2 : 0.55 + rng() * 0.25,
+      r: layer === 0 ? 0.008 + rng() * 0.008 : layer === 1 ? 0.016 + rng() * 0.014 : 0.05 + rng() * 0.05,
+      sway: 0.05 + rng() * 0.22,
+      sf: 0.25 + rng() * 0.6,
+      ph: rng() * TAU,
+      layer,
+      crystal: layer === 1 && rng() < 0.22,
+    };
+  });
+}
+
+export interface SnowOpts {
+  /** 0..2 (1 = gentle steady snowfall). */
+  amount: number;
+  /** Sideways drift (-1..1). */
+  wind: number;
+  color: string;
+  /** Brightness 0..1. */
+  alpha?: number;
+  /** Include the big blurred flakes close to the eye. */
+  near?: boolean;
+}
+
+/** Falling snow on walls, settling flakes on the floor, flakes coming down from the ceiling. */
+export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: number, o: SnowOpts): void {
+  if (o.amount <= 0.01) return;
+  const alpha = o.alpha ?? 1;
+  const q = 0.45 + 0.55 * s.quality;
+  if (v.role === 'ground') return groundSnow(g, s, v, t, o, q);
+  if (v.role === 'ceiling') return ceilingSnow(g, s, v, t, o, q);
+  const top = v.walls.y - 0.4;
+  const span = v.walls.h + 0.8;
+  const ring = v.wrap ? Math.max(1, Math.round(v.wrap.w)) : 0;
+  const cw = v.wrap ? v.wrap.w / ring : 1;
+  const margin = 0.4 + Math.abs(o.wind) * span * 0.35;
+  const c0 = Math.floor((v.r.x - margin) / cw);
+  const c1 = Math.ceil((v.r.x + v.r.w + margin) / cw);
+  const perCell = Math.round(26 * o.amount * q * span * cw);
+  const cache = memo(s, `snow:${perCell}:${cw.toFixed(3)}:${v.seed}`, () => new Map<number, Flake[]>());
+  for (let c = c0; c <= c1; c++) {
+    const key = ring ? mod(c, ring) : c;
+    let list = cache.get(key);
+    if (!list) {
+      list = cellFlakes(v.seed, key, perCell, cw);
+      cache.set(key, list);
+    }
+    for (const f of list) {
+      if (f.layer === 2 && o.near === false) continue;
+      const yy = top + mod(f.y * span + f.v * t, span);
+      const prog = (yy - top) / span;
+      const x = c * cw + f.x + Math.sin(t * f.sf + f.ph) * f.sway + o.wind * prog * span * 0.35;
+      if (x < v.r.x - 0.3 || x > v.r.x + v.r.w + 0.3 || yy < v.r.y - 0.3 || yy > v.r.y + v.r.h + 0.3)
+        continue;
+      const fade = smooth(0, 0.06, prog) * (1 - smooth(0.92, 1, prog));
+      const px = v.X(x);
+      const py = v.Y(yy);
+      const rad = Math.max(0.8, f.r * v.ppm);
+      if (f.layer === 2) blit(g, 'bokeh', o.color, px, py, rad, 0.22 * alpha * fade);
+      else if (f.crystal && rad > 3)
+        blit(g, 'flake', o.color, px, py, rad * 1.6, 0.8 * alpha * fade, t * 0.3 + f.ph);
+      else blit(g, 'dot', o.color, px, py, rad * 1.5, (f.layer ? 0.85 : 0.5) * alpha * fade);
+    }
+  }
+}
+
+/** Seen from above: flakes drift down onto the floor, sit for a moment and melt away. */
+function groundSnow(
+  g: CanvasRenderingContext2D,
+  s: DrawState,
+  v: View,
+  t: number,
+  o: SnowOpts,
+  q: number,
+): void {
+  const n = Math.round(14 * o.amount * q * v.r.w * v.r.h);
+  const life = 5;
+  for (let i = 0; i < n; i++) {
+    const h = (k: number) => hash01(v.seed * 13 + i * 7919 + k * 104729 + v.idx * 31);
+    const p = mod(t / life + h(1), 1);
+    const cyc = Math.floor(t / life + h(1));
+    const hh = (k: number) => hash01(v.seed + i * 131 + cyc * 7919 + k * 15485863);
+    const x = v.r.x + hh(2) * v.r.w + o.wind * p * 0.3;
+    const y = v.r.y + hh(3) * v.r.h;
+    // falls in (shrinks onto the floor), rests, melts
+    const land = smooth(0, 0.25, p);
+    const a = land * (1 - smooth(0.6, 1, p));
+    const rad = v.ppm * (0.012 + hh(4) * 0.012) * (1 + (1 - land) * 1.6);
+    blit(g, 'dot', o.color, v.X(x), v.Y(y), rad * 1.5, a * 0.75 * (o.alpha ?? 1));
+  }
+}
+
+/** Looking up: flakes come down towards the eye – they appear small and grow outwards. */
+function ceilingSnow(
+  g: CanvasRenderingContext2D,
+  s: DrawState,
+  v: View,
+  t: number,
+  o: SnowOpts,
+  q: number,
+): void {
+  const n = Math.round(10 * o.amount * q * v.r.w * v.r.h);
+  const cx = v.r.x + v.r.w / 2;
+  const cy = v.r.y + v.r.h / 2;
+  const life = 4;
+  for (let i = 0; i < n; i++) {
+    const h = (k: number) => hash01(v.seed * 17 + i * 7919 + k * 104729 + v.idx * 37);
+    const p = mod(t / life + h(1), 1);
+    const cyc = Math.floor(t / life + h(1));
+    const hh = (k: number) => hash01(v.seed + i * 257 + cyc * 7919 + k * 15485863);
+    const sx = v.r.x + hh(2) * v.r.w;
+    const sy = v.r.y + hh(3) * v.r.h;
+    const grow = p * p;
+    const x = sx + (sx - cx) * grow * 0.5;
+    const y = sy + (sy - cy) * grow * 0.5;
+    const rad = v.ppm * (0.008 + grow * 0.05);
+    const a = smooth(0, 0.2, p) * (1 - smooth(0.75, 1, p));
+    blit(g, grow > 0.6 ? 'bokeh' : 'dot', o.color, v.X(x), v.Y(y), rad * 1.4, a * 0.7 * (o.alpha ?? 1));
+  }
+}
+
+/** The snow options from the common scene params. */
+export function snowOf(s: DrawState, m: Mood, scale = 1): SnowOpts {
+  return { amount: num(s, 'snow', 1) * scale, wind: num(s, 'wind', 0.15), color: m.snow };
+}
+
+// ---------------------------------------------------------------------------
+// Text (private branding)
+// ---------------------------------------------------------------------------
+
+export const SERIF = '"Cormorant Garamond", "Playfair Display", Georgia, "Times New Roman", serif';
+export const SANS = '"Montserrat", "Helvetica Neue", "Segoe UI", Arial, sans-serif';
+
+/** Font size that makes `text` at most `maxW` px wide. */
+export function fitFont(
+  g: CanvasRenderingContext2D,
+  text: string,
+  font: (px: number) => string,
+  want: number,
+  maxW: number,
+): number {
+  let px = want;
+  for (let i = 0; i < 6; i++) {
+    g.font = font(px);
+    const w = g.measureText(text).width;
+    if (w <= maxW) break;
+    px *= maxW / w;
+  }
+  return px;
+}
+
+export interface BrandTexts {
+  title: string;
+  subtitle: string;
+  footer: string;
+  logo: { img: CanvasImageSource; aspect: number } | null;
+}

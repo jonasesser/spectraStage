@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createRng } from '@spectrastage/shared';
+import { createRng, youtubeRect } from '@spectrastage/shared';
 import {
   canvasScene,
   ease,
@@ -200,9 +200,31 @@ const firefly: ActorModule = {
   },
 };
 
+/**
+ * YouTube: the video itself is an embedded player laid over the projector picture by the display
+ * (it cannot be drawn into WebGL). The scene only keeps its place dark – and in previews shows
+ * where the video goes.
+ */
+const youtube: SceneModule = canvasScene('youtube', (g, s) => {
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, s.w, s.h);
+  const r = youtubeRect(s.w, s.h, String(s.params.fit ?? 'contain'), n(s.params.size, 1));
+  g.strokeStyle = 'rgba(255,255,255,0.08)';
+  g.lineWidth = Math.max(1, Math.min(s.w, s.h) / 300);
+  g.strokeRect(r.x, r.y, r.w, r.h);
+  const k = Math.min(r.w, r.h) * 0.08;
+  g.fillStyle = 'rgba(255,60,60,0.18)';
+  g.beginPath();
+  g.moveTo(r.x + r.w / 2 - k * 0.6, r.y + r.h / 2 - k * 0.7);
+  g.lineTo(r.x + r.w / 2 + k * 0.8, r.y + r.h / 2);
+  g.lineTo(r.x + r.w / 2 - k * 0.6, r.y + r.h / 2 + k * 0.7);
+  g.closePath();
+  g.fill();
+});
+
 export const basicRuntime: ThemeRuntime = {
   id: 'basic',
-  scenes: { aurora, starfield, colorWaves, solidColor },
+  scenes: { aurora, starfield, colorWaves, solidColor, youtube },
   effects: { pulse, shootingStars },
   actors: { firefly },
 };

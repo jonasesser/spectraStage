@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
+import { shownThemes } from '../lib/themes.ts';
 import { loadThemeRuntime } from '@spectrastage/catalog/runtime';
 import { SoundEngine, StageRenderer, type RendererStats, type SoundApi } from '@spectrastage/engine';
 import {
@@ -141,7 +142,7 @@ function SceneTest({ state, L }: { state: SessionState; L: Tr }) {
   return (
     <section className="panel stack">
       <div className="row">
-        {catalog.themes.map((t) => (
+        {shownThemes().map((t) => (
           <button
             key={t.id}
             className={`chip${t.id === theme.id ? ' on' : ''}`}
@@ -532,7 +533,7 @@ function SoundBoard({ state, L }: { state: SessionState; L: Tr }) {
     let alive = true;
     // effects and creatures of every theme bring their own sounds
     void Promise.all(
-      catalog.themes.map(async (t) => {
+      shownThemes().map(async (t) => {
         const rt = await loadThemeRuntime(t.id).catch(() => null);
         if (!rt) return [];
         const out: SoundItem[] = [];

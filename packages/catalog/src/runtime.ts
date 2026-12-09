@@ -4,6 +4,7 @@ import type { ThemeRuntime } from '@spectrastage/engine';
 const loaders: Record<string, () => Promise<ThemeRuntime>> = {
   halloween: () => import('@spectrastage/theme-halloween/runtime').then((m) => m.default),
   basic: () => import('@spectrastage/theme-basic/runtime').then((m) => m.default),
+  winter: () => import('@spectrastage/theme-winter/runtime').then((m) => m.default),
 };
 
 const cache = new Map<string, Promise<ThemeRuntime>>();

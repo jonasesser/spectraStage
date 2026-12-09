@@ -4,6 +4,7 @@ import {
   releaseGhosts,
   applyCommand,
   applyReportedResolution,
+  BRAND_DEFAULT_MS,
   CommandError,
   createInitialState,
   createSurface,
@@ -25,7 +26,7 @@ import {
 } from '@spectrastage/shared';
 import type { Store, TokenRow } from './db.ts';
 import type { Config } from './config.ts';
-import { hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
+import { codeMatches, hashSecret, newCode, newId, newSeed, newToken } from './security.ts';
 
 export interface Client {
   ws: WebSocket;
@@ -44,6 +45,8 @@ interface LiveSession {
   cooldowns: Map<string, number>;
   presenceTimer: NodeJS.Timeout | null;
   lastClientAt: number;
+  /** Failed unlock attempts (times) – a handful per 10 minutes. */
+  unlockFails?: number[];
 }
 
 export interface Logger {
@@ -137,7 +140,35 @@ export class Hub {
       lastClientAt: this.now(),
     };
     this.live.set(sessionId, ls);
+    this.expireBrand(ls);
     return ls;
+  }
+
+  /** Private branding is temporary: past its time it goes, with its logo file. */
+  private expireBrand(ls: LiveSession): void {
+    const b = ls.state.brand;
+    if (!b || b.until > this.now()) return;
+    const next = structuredClone(ls.state);
+    next.brand = null;
+    this.commit(ls, next, 'system', 'branding expired');
+    if (b.logoId) this.onVideoGone?.(ls.state.id, `l-${b.logoId}`);
+  }
+
+  /** A new logo for the show's private branding (the file is stored by the caller). */
+  setLogo(sessionId: string, id: string, aspect: number): boolean {
+    const ls = this.live.get(sessionId) ?? this.load(sessionId);
+    if (!ls) return false;
+    const now = this.now();
+    const next = structuredClone(ls.state);
+    const old = next.brand?.logoId ?? null;
+    next.brand = {
+      ...(next.brand ?? { title: '', subtitle: '', until: now + BRAND_DEFAULT_MS }),
+      logoId: id,
+      logoAspect: Math.min(20, Math.max(0.05, aspect)),
+    };
+    this.commit(ls, next, 'system', 'logo');
+    if (old) this.onVideoGone?.(sessionId, `l-${old}`);
+    return true;
   }
 
   getState(sessionId: string): SessionState | null {
@@ -427,6 +458,20 @@ export class Hub {
       }
     }
 
+    let unlockThemes: string[] | undefined;
+    if (cmd.t === 'theme.unlock') {
+      const fails = (ls.unlockFails ?? []).filter((t) => now - t < 10 * 60_000);
+      ls.unlockFails = fails;
+      if (fails.length >= 8)
+        return { type: 'nack', id: cmdId, code: 'rate_limited', message: 'Too many attempts, wait a moment' };
+      if (!this.config.themeUnlockCode || !codeMatches(cmd.code, this.config.themeUnlockCode)) {
+        fails.push(now);
+        return { type: 'nack', id: cmdId, code: 'wrong_code', message: 'Wrong code' };
+      }
+      unlockThemes = this.catalog.themes.filter((t) => t.locked).map((t) => t.id);
+    }
+    const prevLogo = ls.state.brand?.logoId ?? null;
+
     const rtts = Object.entries(ls.presence.devices)
       .filter(([, p]) => p.online && p.telemetry)
       .map(([, p]) => p.telemetry!.rttMs);
@@ -438,10 +483,12 @@ export class Hub {
         newId,
         newSeed,
         leadMs: cueLeadMs(rtts),
+        unlockThemes,
       });
       if (r.changed) {
         const next = r.state;
         this.commit(ls, next, controller.name, r.summary);
+        if (prevLogo && next.brand?.logoId !== prevLogo) this.onVideoGone?.(ls.state.id, `l-${prevLogo}`);
         if (cmd.t === 'video.delete') this.onVideoGone?.(ls.state.id, cmd.id);
         if (cmd.t === 'sound.delete') this.onVideoGone?.(ls.state.id, `s-${cmd.id}`);
         if (cmd.t === 'ghost.delete' || cmd.t === 'ghost.deleteAll')
@@ -635,6 +682,7 @@ export class Hub {
   scheduleTick(): void {
     const now = this.now();
     for (const ls of this.live.values()) {
+      this.expireBrand(ls);
       const sch = ls.state.schedule;
       if (!sch?.enabled || sch.entries.length === 0) continue;
       const today = localClock(now, sch.timezone);
@@ -784,8 +832,9 @@ export class Hub {
     if (data.playlists) next.playlists = data.playlists;
     if (data.ambient) next.ambient = data.ambient;
     if (typeof data.kidsSafe === 'boolean') next.kidsSafe = data.kidsSafe;
-    if (data.defaultThemeId && this.catalog.get(data.defaultThemeId))
-      next.defaultThemeId = data.defaultThemeId;
+    const theme = data.defaultThemeId ? this.catalog.get(data.defaultThemeId) : undefined;
+    // (a private theme only when this show has it unlocked)
+    if (theme && (!theme.locked || next.unlocked?.includes(theme.id))) next.defaultThemeId = theme.id;
     next.cues = [];
     this.commit(ls, next, actor, 'import');
   }

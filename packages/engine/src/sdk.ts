@@ -57,6 +57,17 @@ export interface SceneContext {
   photos?: ScenePhotos;
   /** The show's uploaded videos: a playable (local) URL once loaded, null while loading. */
   videos?: SceneVideos;
+  /** The show's private branding (texts, logo) – read it every frame, it can change. */
+  brand?: SceneBrand;
+}
+
+/** Private branding of the show (never part of a theme). Empty strings when not set. */
+export interface SceneBrand {
+  title(): string;
+  subtitle(): string;
+  footer(): string;
+  /** The logo once loaded (null: none / still loading) and its aspect (w / h). */
+  logo(): { img: CanvasImageSource; aspect: number } | null;
 }
 
 export interface SceneVideos {

@@ -53,9 +53,9 @@ import {
   type ThemeCatalog,
   type Viewport,
 } from '@spectrastage/shared';
-import type { FaceBox, SceneInstance, ScenePhotos, SceneVideos, ThemeRuntime } from './sdk.ts';
+import type { FaceBox, SceneInstance, SceneBrand, ScenePhotos, SceneVideos, ThemeRuntime } from './sdk.ts';
 import { canvasTexture } from './sceneKit.ts';
-import { buildWarpMesh } from './warp.ts';
+import { buildWarpMesh, warpPoint } from './warp.ts';
 import {
   doorRect,
   drawFacadeOutline,
@@ -128,6 +128,16 @@ export interface GhostPicture {
   glow: CanvasImageSource & { width: number; height: number };
   raw?: CanvasImageSource & { width: number; height: number };
   readonly face?: FaceBox | null;
+}
+
+/** An embedded video (YouTube) playing on a surface this projector shows. */
+export interface EmbedSlot {
+  key: string;
+  surfaceId: string;
+  /** The surface in stage meters. */
+  rect: { x: number; y: number; w: number; h: number };
+  params: Record<string, number | boolean | string>;
+  startedAt: number;
 }
 
 export interface LiveSprite {
@@ -770,6 +780,64 @@ export class StageRenderer {
   setVideos(fn: ((id: string) => string | null) | null): void {
     this.videoUrl = fn;
   }
+  private logoImage: ((id: string) => CanvasImageSource | null) | null = null;
+  /** The show's private branding for scenes (texts from the state, logo through the loader). */
+  private readonly brand: SceneBrand = {
+    title: () => this.state?.brand?.title ?? '',
+    subtitle: () => this.state?.brand?.subtitle ?? '',
+    footer: () => this.state?.brand?.footer ?? '',
+    logo: () => {
+      const b = this.state?.brand;
+      const img = b?.logoId ? (this.logoImage?.(b.logoId) ?? null) : null;
+      return img ? { img, aspect: b?.logoAspect ?? 1 } : null;
+    },
+  };
+  private embedsNow: EmbedSlot[] = [];
+  private embedsNext: EmbedSlot[] = [];
+  /** Embedded videos on the surfaces this projector showed in the last frame. */
+  embeds(): readonly EmbedSlot[] {
+    return this.embedsNow;
+  }
+
+  /**
+   * Where a stage point (meters) of a surface lands in this projector's picture (0..1 of its
+   * width and height), through the projector pose or the viewport and the corner warp – null when
+   * it cannot be placed (no calibration, behind the projector).
+   */
+  screenPoint(surfaceId: string, x: number, y: number): [number, number] | null {
+    const state = this.state;
+    const profile = this.profile();
+    if (!state || !profile) return null;
+    let u: number;
+    let v: number;
+    const pose = this.opts.preview ? null : (profile.pose ?? null);
+    if (pose) {
+      const f = this.worldFor(state).fold.faces.find((q) => q.id === surfaceId);
+      if (!f) return null;
+      const P = facePoint(f, x, y);
+      const p = new THREE.Vector3(P[0], P[1], P[2]).project(this.poseCamera);
+      if (p.z < -1 || p.z > 1) return null;
+      u = (p.x + 1) / 2;
+      v = (1 - p.y) / 2;
+    } else {
+      const vp = profile.viewport;
+      u = (x - vp.x) / vp.w;
+      v = (y - vp.y) / vp.h;
+    }
+    // the view is turned / mirrored before the warp: go back to the warp's own coordinates
+    if (profile.flipX) u = 1 - u;
+    if (profile.flipY) v = 1 - v;
+    if (profile.rotation === 90) [u, v] = [1 - v, u];
+    else if (profile.rotation === 180) [u, v] = [1 - u, 1 - v];
+    else if (profile.rotation === 270) [u, v] = [v, 1 - u];
+    const o = warpPoint(profile, u, v);
+    return o ? [o.x, o.y] : null;
+  }
+
+  /** Loader of the branding logo (a picture once loaded, null while loading). */
+  setBrandLogo(fn: ((id: string) => CanvasImageSource | null) | null): void {
+    this.logoImage = fn;
+  }
   /** Ghost photos (zombie camera) for the flying ghosts of the show. */
   setGhostImages(fn: ((id: string) => GhostPicture | null) | null): void {
     this.ghostImages = fn;
@@ -1112,6 +1180,8 @@ export class StageRenderer {
 
   private frame(wall: number): void {
     if (this.contextLost) return;
+    this.embedsNow = this.embedsNext;
+    this.embedsNext = [];
     // Frame-rate cap (eco or automatic 30 fps fallback on weak hardware).
     const perfMode = this.opts.preview ? 'auto' : (this.output()?.performance ?? 'auto');
     const interval = perfMode === 'eco' || (perfMode === 'auto' && this.autoCap) ? 1000 / 30 : 0;
@@ -1913,6 +1983,16 @@ export class StageRenderer {
 
     // Scene selection (deterministic from playback + clock)
     const active = activeSceneFor(s, state.playlists, now);
+    // embedded videos are laid over the picture by the display: note where they play
+    for (const a of [active, overlaySceneFor(s, now)])
+      if (a && a.scene.themeId === 'basic' && a.scene.sceneId === 'youtube' && now >= a.startedAt)
+        this.embedsNext.push({
+          key: `${s.id}|${a.key}`,
+          surfaceId: s.id,
+          rect: b,
+          params: a.scene.params,
+          startedAt: a.startedAt,
+        });
     // the scene's own size: bigger / smaller than the side for other proportions
     let sw = lw;
     let sh = lh;
@@ -1984,6 +2064,7 @@ export class StageRenderer {
           quality: this.quality,
           photos: this.photos,
           videos: this.videos,
+          brand: this.brand,
         });
         layer.disposeSlot(layer.previous);
         const elapsed = now - active.startedAt;
@@ -2035,6 +2116,7 @@ export class StageRenderer {
           quality: this.quality,
           photos: this.photos,
           videos: this.videos,
+          brand: this.brand,
           transparent: true,
         });
         layer.over = {

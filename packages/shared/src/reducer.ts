@@ -13,7 +13,7 @@ import type {
 } from './schema.ts';
 import { OWNER_ONLY } from './schema.ts';
 import type { PlaylistTemplate, SurfaceKind, ThemeCatalog, ThemeManifest } from './theme.ts';
-import { sanitizeParams } from './theme.ts';
+import { sanitizeParams, showCatalog } from './theme.ts';
 import { isConvexQuad, UNIT_QUAD } from './homography.ts';
 import { playlistPosition } from './playback.ts';
 import {
@@ -61,7 +61,17 @@ export interface ReducerContext {
   newSeed: () => number;
   /** Scheduling lead for cues (ms). */
   leadMs?: number;
+  /**
+   * Set by the server only when a `theme.unlock` command carried the right fixed code: the
+   * private themes that code opens. Without it, unlocking fails.
+   */
+  unlockThemes?: string[];
 }
+
+/** Longest a private branding may stay on the server (ms). */
+export const BRAND_MAX_MS = 30 * 86400_000;
+/** Default lifetime of a new private branding (ms). */
+export const BRAND_DEFAULT_MS = 3 * 86400_000;
 
 export interface ReducerResult {
   state: SessionState;
@@ -542,9 +552,11 @@ function names(list: readonly { id: string; name: string }[], ids: readonly stri
 /**
  * Pure state transition. Never mutates the input. Revision handling is done by the caller.
  */
-export function applyCommand(input: SessionState, cmd: Command, ctx: ReducerContext): ReducerResult {
-  if (OWNER_ONLY.has(cmd.t) && ctx.actor.role !== 'owner')
+export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerContext): ReducerResult {
+  if (OWNER_ONLY.has(cmd.t) && ctxIn.actor.role !== 'owner')
     fail('forbidden', 'Only the show owner can do this');
+  // locked private themes do not exist for a show until it was unlocked
+  const ctx: ReducerContext = { ...ctxIn, catalog: showCatalog(ctxIn.catalog, input.unlocked) };
   const state = structuredClone(input);
   pruneCues(state, ctx.now);
   const res = (summary: string, extra: Partial<ReducerResult> = {}): ReducerResult => {
@@ -648,6 +660,36 @@ export function applyCommand(input: SessionState, cmd: Command, ctx: ReducerCont
     case 'video.delete':
       state.videos = (state.videos ?? []).filter((v) => v.id !== cmd.id);
       return res('video deleted');
+    case 'theme.unlock': {
+      if (!ctx.unlockThemes?.length) fail('wrong_code', 'Wrong code');
+      state.unlocked = [...new Set([...(state.unlocked ?? []), ...ctx.unlockThemes])].slice(0, 16);
+      return res('private theme unlocked');
+    }
+    case 'theme.lock':
+      if (!state.unlocked?.length) return res('nothing to lock', { changed: false });
+      state.unlocked = [];
+      if (ctxIn.catalog.get(state.defaultThemeId)?.locked)
+        state.defaultThemeId = ctxIn.catalog.themes.find((t) => !t.locked)?.id ?? state.defaultThemeId;
+      return res('private themes locked');
+    case 'brand.set': {
+      const b = state.brand ?? { title: '', subtitle: '', logoId: null, until: ctx.now + BRAND_DEFAULT_MS };
+      if (cmd.title !== undefined) b.title = cmd.title.trim();
+      if (cmd.subtitle !== undefined) b.subtitle = cmd.subtitle.trim();
+      if (cmd.footer !== undefined) b.footer = cmd.footer.trim();
+      if (cmd.until !== undefined)
+        b.until = Math.min(ctx.now + BRAND_MAX_MS, Math.max(ctx.now + 60_000, cmd.until));
+      state.brand = b;
+      return res('branding');
+    }
+    case 'brand.removeLogo':
+      if (!state.brand?.logoId) return res('no logo', { changed: false });
+      state.brand = { ...state.brand, logoId: null };
+      delete state.brand.logoAspect;
+      return res('logo removed');
+    case 'brand.clear':
+      if (!state.brand) return res('no branding', { changed: false });
+      state.brand = null;
+      return res('branding removed');
     case 'ghost.deleteAll':
       state.ghosts = [];
       state.ghostFlights = [];

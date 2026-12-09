@@ -14,6 +14,7 @@
     "@spectrastage/shared": "workspace:*",
     "@spectrastage/engine": "workspace:*",
     "@spectrastage/theme-halloween": "workspace:*",
-    "@spectrastage/theme-basic": "workspace:*"
+    "@spectrastage/theme-basic": "workspace:*",
+    "@spectrastage/theme-winter": "workspace:*"
   }
 }

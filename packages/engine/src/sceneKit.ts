@@ -17,6 +17,8 @@ export interface DrawState {
   quality: number;
   kind: SceneContext['kind'];
   world?: SceneContext['world'];
+  /** The show's private branding (texts, logo), when the renderer has one. */
+  brand?: SceneContext['brand'];
   /** Free per-instance cache for precomputed (seeded) data. Reset on resize. */
   cache: Record<string, unknown>;
 }
@@ -173,6 +175,7 @@ class KitScene implements SceneInstance {
       quality: ctx.quality,
       kind: ctx.kind,
       world: ctx.world,
+      brand: ctx.brand,
       cache: {},
     };
     if (opts.fragment) this.shader = new ShaderLayer(opts.fragment);
@@ -181,7 +184,7 @@ class KitScene implements SceneInstance {
       this.canvas = new CanvasLayer(
         Math.max(2, Math.round(ctx.width * s)),
         Math.max(2, Math.round(ctx.height * s)),
-        !!opts.fragment,
+        !!opts.fragment || !!ctx.transparent,
       );
     }
   }
@@ -191,7 +194,9 @@ class KitScene implements SceneInstance {
     r.setRenderTarget(target);
     const prevAuto = r.autoClear;
     r.autoClear = false;
-    r.setClearColor(0x000000, 1);
+    // played in over the running scene: only what the scene draws covers it
+    const see = !!this.ctx.transparent && !this.shader;
+    r.setClearColor(0x000000, see ? 0 : 1);
     r.clear(true, false, false);
     if (this.shader) {
       this.shader.setUniforms({
@@ -236,7 +241,7 @@ class KitScene implements SceneInstance {
       const g = this.canvas.g;
       const s = this.opts.canvasScale ?? 1;
       g.setTransform(1, 0, 0, 1, 0, 0);
-      if (this.shader) g.clearRect(0, 0, this.canvas.canvas.width, this.canvas.canvas.height);
+      if (this.shader || see) g.clearRect(0, 0, this.canvas.canvas.width, this.canvas.canvas.height);
       else {
         g.fillStyle = '#000';
         g.fillRect(0, 0, this.canvas.canvas.width, this.canvas.canvas.height);
