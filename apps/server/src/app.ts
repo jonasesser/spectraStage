@@ -30,6 +30,7 @@ import { Store, type TokenRow } from './db.ts';
 import { Hub, HubError, type Client } from './hub.ts';
 import { clientIp, createLimiter } from './security.ts';
 import { zipStream } from './zip.ts';
+import { copyEntry, PACKAGE_FILE, PackageSchema, pngAspect, readEntry, zipEntries } from './package.ts';
 
 export interface AppContext {
   app: FastifyInstance;
@@ -90,7 +91,15 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     'audio/flac',
   ];
   const IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
-  for (const type of ['video/mp4', 'video/webm', 'video/quicktime', ...AUDIO_TYPES, ...IMAGE_TYPES])
+  for (const type of [
+    'video/mp4',
+    'video/webm',
+    'video/quicktime',
+    'application/zip',
+    'application/x-zip-compressed',
+    ...AUDIO_TYPES,
+    ...IMAGE_TYPES,
+  ])
     app.addContentTypeParser(type, (_req, payload, done) => done(null, payload));
 
   await app.register(websocket, { options: { maxPayload: 256 * 1024 } });
@@ -403,7 +412,12 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
   app.post('/api/brand/logo', { bodyLimit: LOGO_MAX }, async (req, reply) => {
     const row = auth(req, ['owner', 'controller']);
     if (!limiter.take('rest', clientIp(req, config))) return tooMany(reply);
-    const q = z.object({ aspect: z.coerce.number().min(0.05).max(20).default(1) }).parse(req.query);
+    const q = z
+      .object({
+        aspect: z.coerce.number().min(0.05).max(20).default(1),
+        name: z.string().max(60).default('Logo'),
+      })
+      .parse(req.query);
     const mime = String(req.headers['content-type'] ?? '')
       .split(';')[0]!
       .trim();
@@ -425,7 +439,7 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       throw new HubError(413, 'too_large', 'Logo too large');
     }
     createWriteStream(`${file}.type`).end(mime);
-    if (!hub.setLogo(row.session_id, id, q.aspect)) {
+    if (!hub.setLogo(row.session_id, id, q.aspect, q.name)) {
       rmSync(file, { force: true });
       throw new HubError(404, 'not_found', 'Show not found');
     }
@@ -437,7 +451,8 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
     const { id } = z.object({ id: z.string().max(40) }).parse(req.params);
     const st = hub.getState(row.session_id);
     const file = videoFile(row.session_id, `l-${id}`);
-    if (st?.brand?.logoId !== id || !existsSync(file))
+    const known = st?.brand?.logoId === id || !!st?.brand?.logos?.some((l) => l.id === id);
+    if (!known || !existsSync(file))
       return reply.code(404).send({ error: 'not_found', message: 'Logo not found' });
     let type = 'image/png';
     try {
@@ -451,6 +466,100 @@ export async function buildApp(config: Config, catalog: ThemeCatalog): Promise<A
       .header('Content-Length', statSync(file).size)
       .header('Cache-Control', 'private, no-store')
       .send(createReadStream(file));
+  });
+
+  // ---------------------------------------------------------------------------
+  // Show package (private logos, videos, texts – never in the repository): owner imports it
+  // ---------------------------------------------------------------------------
+  const PACKAGE_MAX = 1536 * 1024 * 1024;
+  app.post('/api/package', { bodyLimit: PACKAGE_MAX }, async (req, reply) => {
+    const row = auth(req, ['owner']);
+    if (!limiter.take('rest', clientIp(req, config))) return tooMany(reply);
+    mkdirSync(videoDir(row.session_id), { recursive: true });
+    const tmp = join(videoDir(row.session_id), `pkg-${randomBytes(6).toString('hex')}.zip`);
+    let n = 0;
+    const count = new Transform({
+      transform(chunk: Buffer, _enc, cb) {
+        n += chunk.length;
+        cb(n > PACKAGE_MAX ? new Error('too large') : null, chunk);
+      },
+    });
+    try {
+      await pipeline(req.body as NodeJS.ReadableStream, count, createWriteStream(tmp));
+      const entries = await zipEntries(tmp);
+      const desc = entries.get(PACKAGE_FILE);
+      if (!desc) throw new HubError(400, 'no_manifest', `${PACKAGE_FILE} missing`);
+      const pkg = PackageSchema.parse(JSON.parse((await readEntry(tmp, desc)).toString('utf8')));
+      if (pkg.version > 1)
+        app.log.warn({ version: pkg.version }, 'newer show package – unknown parts skipped');
+      const skipped: string[] = [];
+      const logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' }[] = [];
+      for (const l of pkg.logos ?? []) {
+        const e = entries.get(l.file);
+        if (!e) {
+          skipped.push(l.file);
+          continue;
+        }
+        const head = await readEntry(tmp, { ...e, size: Math.min(e.size, 32) });
+        const aspect = pngAspect(head);
+        if (!aspect) {
+          skipped.push(`${l.file} (only PNG)`);
+          continue;
+        }
+        const fid = randomBytes(9).toString('base64url');
+        const file = videoFile(row.session_id, `l-${fid}`);
+        await copyEntry(tmp, e, file);
+        createWriteStream(`${file}.type`).end('image/png');
+        logos.push({ id: fid, pkg: l.id, name: l.name, aspect, ...(l.kind ? { kind: l.kind } : {}) });
+      }
+      const videos: {
+        id: string;
+        pkg: string;
+        name: string;
+        sec: number;
+        key?: 'none' | 'green' | 'black';
+      }[] = [];
+      for (const v of pkg.videos ?? []) {
+        const e = entries.get(v.file);
+        if (!e || !/\.(mp4|webm)$/i.test(v.file)) {
+          skipped.push(v.file);
+          continue;
+        }
+        const fid = randomBytes(9).toString('base64url');
+        const file = videoFile(row.session_id, fid);
+        await copyEntry(tmp, e, file);
+        createWriteStream(`${file}.type`).end(
+          v.file.toLowerCase().endsWith('.webm') ? 'video/webm' : 'video/mp4',
+        );
+        videos.push({ id: fid, pkg: v.id, name: v.name, sec: v.sec, ...(v.key ? { key: v.key } : {}) });
+      }
+      const until = pkg.brand?.until ? new Date(`${pkg.brand.until}T23:59:00`).getTime() : undefined;
+      hub.applyPackage(row.session_id, {
+        ...(pkg.brand
+          ? {
+              brand: {
+                ...(pkg.brand.title !== undefined ? { title: pkg.brand.title } : {}),
+                ...(pkg.brand.subtitle !== undefined ? { subtitle: pkg.brand.subtitle } : {}),
+                ...(pkg.brand.footer !== undefined ? { footer: pkg.brand.footer } : {}),
+                ...(pkg.brand.activeLogo ? { activeLogo: pkg.brand.activeLogo } : {}),
+                ...(until ? { until } : {}),
+              },
+            }
+          : {}),
+        logos,
+        videos,
+      });
+      return reply
+        .code(201)
+        .send({ ok: true, name: pkg.name, logos: logos.length, videos: videos.length, skipped });
+    } catch (err) {
+      if (err instanceof HubError) throw err;
+      if (err instanceof z.ZodError)
+        throw new HubError(400, 'invalid_package', `${PACKAGE_FILE} is not valid`);
+      throw new HubError(400, 'invalid_package', (err as Error).message || 'Package could not be read');
+    } finally {
+      rmSync(tmp, { force: true });
+    }
   });
 
   // ---------------------------------------------------------------------------

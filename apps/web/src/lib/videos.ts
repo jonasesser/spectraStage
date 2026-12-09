@@ -66,40 +66,33 @@ export function soundFetcher(conn: { authToken: string } | null): (url: string) 
  * decoded once; other logos are forgotten (only one is ever in use).
  */
 export class BrandLogo {
-  private id: string | null = null;
-  private img: HTMLImageElement | null = null;
-  private url: string | null = null;
+  private cache = new Map<string, HTMLImageElement | 'loading' | 'failed'>();
   constructor(private token: () => string) {}
 
   get = (id: string): CanvasImageSource | null => {
-    if (id !== this.id) this.load(id);
-    return this.img;
+    const c = this.cache.get(id);
+    if (c && c !== 'loading' && c !== 'failed') return c;
+    if (!c) this.load(id);
+    return null;
   };
 
   private load(id: string): void {
-    this.id = id;
-    this.img = null;
-    if (this.url) URL.revokeObjectURL(this.url);
-    this.url = null;
+    this.cache.set(id, 'loading');
+    if (this.cache.size > 30) for (const k of [...this.cache.keys()].slice(0, 10)) this.cache.delete(k);
     void fetch(`/api/brand/logo/${encodeURIComponent(id)}`, {
       headers: { authorization: `Bearer ${this.token()}` },
     })
       .then((r) => (r.ok ? r.blob() : Promise.reject(new Error(String(r.status)))))
       .then(async (blob) => {
-        if (this.id !== id) return;
-        const url = URL.createObjectURL(blob);
         const img = new Image();
-        img.src = url;
+        img.src = URL.createObjectURL(blob);
         await img.decode();
-        if (this.id !== id) return URL.revokeObjectURL(url);
-        this.url = url;
-        this.img = img;
+        this.cache.set(id, img);
       })
       .catch(() => {
+        this.cache.set(id, 'failed');
         // try again a little later
-        setTimeout(() => {
-          if (this.id === id && !this.img) this.id = null;
-        }, 15_000);
+        setTimeout(() => this.cache.get(id) === 'failed' && this.cache.delete(id), 15_000);
       });
   }
 }

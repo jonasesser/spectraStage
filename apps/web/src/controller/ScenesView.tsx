@@ -413,6 +413,25 @@ function InsertPanel({
               </button>
             </div>
           )}
+          {video && (
+            <div className="row" role="group" aria-label={L('Background', 'Hintergrund')}>
+              {(
+                [
+                  ['none', L('Background stays', 'Hintergrund bleibt')],
+                  ['green', L('Green screen out', 'Greenscreen weg')],
+                  ['black', L('Black see-through', 'Schwarz durchsichtig')],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  className={`chip${(video.key ?? 'none') === k ? ' on' : ''}`}
+                  onClick={() => void store.send({ t: 'video.setKey', id: video.id, key: k })}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           {sc.overlay && !video && (
             <div className="row" role="group" aria-label={L('Scenery', 'Kulisse')}>
               {(
@@ -433,7 +452,7 @@ function InsertPanel({
             </div>
           )}
           {sc.params
-            .filter((p) => p.type !== 'video')
+            .filter((p) => p.type !== 'video' && !(video && p.key === 'key'))
             .map((p) => (
               <ParamControl
                 key={p.key}
@@ -458,9 +477,11 @@ function InsertPanel({
                 surfaceIds: on.map((s) => s.id),
                 themeId: video && player ? player.t.id : themeId,
                 sceneId: sc.id,
-                params: video ? { ...params, video: video.id } : params,
+                params: video ? { ...params, video: video.id, key: video.key ?? 'none' } : params,
                 ...(video ? { sec: Math.min(600, Math.max(1, video.sec + 0.5)) } : {}),
                 ...(sc.overlay && !video ? { keep: keep ?? sc.overlay === 'keep' } : {}),
+                // a keyed video (green screen / black) lies over the running scene
+                ...(video ? { keep: (video.key ?? 'none') !== 'none' } : {}),
               })
             }
           >

@@ -676,6 +676,11 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
     case 'video.delete':
       state.videos = (state.videos ?? []).filter((v) => v.id !== cmd.id);
       return res('video deleted');
+    case 'video.setKey': {
+      const v = (state.videos ?? []).find((x) => x.id === cmd.id) ?? fail('unknown_video', 'Unknown video');
+      v.key = cmd.key;
+      return res('video background');
+    }
     case 'theme.unlock': {
       if (!ctx.unlockThemes?.length) fail('wrong_code', 'Wrong code');
       state.unlocked = [...new Set([...(state.unlocked ?? []), ...ctx.unlockThemes])].slice(0, 16);
@@ -698,10 +703,39 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       return res('branding');
     }
     case 'brand.removeLogo':
-      if (!state.brand?.logoId) return res('no logo', { changed: false });
-      state.brand = { ...state.brand, logoId: null };
-      delete state.brand.logoAspect;
+    case 'brand.deleteLogo': {
+      const b = state.brand;
+      const id = cmd.t === 'brand.deleteLogo' ? cmd.id : b?.logoId;
+      if (!b || !id) return res('no logo', { changed: false });
+      b.logos = (b.logos ?? []).filter((l) => l.id !== id);
+      if (b.frameId === id) b.frameId = null;
+      if (b.logoId === id) {
+        const next = b.logos.find((l) => l.kind !== 'frame');
+        b.logoId = next?.id ?? null;
+        if (next) b.logoAspect = next.aspect;
+        else delete b.logoAspect;
+      }
       return res('logo removed');
+    }
+    case 'brand.useFrame': {
+      const b = state.brand ?? fail('no_brand', 'No branding');
+      if (cmd.id !== null && !(b.logos ?? []).some((x) => x.id === cmd.id))
+        fail('unknown_logo', 'Unknown overlay');
+      b.frameId = cmd.id;
+      return res(cmd.id ? 'overlay on' : 'overlay off');
+    }
+    case 'brand.useLogo': {
+      const b = state.brand ?? fail('no_brand', 'No branding');
+      if (cmd.id === null) {
+        b.logoId = null;
+        delete b.logoAspect;
+        return res('no logo');
+      }
+      const l = (b.logos ?? []).find((x) => x.id === cmd.id) ?? fail('unknown_logo', 'Unknown logo');
+      b.logoId = l.id;
+      b.logoAspect = l.aspect;
+      return res('logo chosen');
+    }
     case 'brand.clear':
       if (!state.brand) return res('no branding', { changed: false });
       state.brand = null;

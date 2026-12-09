@@ -5,18 +5,39 @@
 import * as THREE from 'three';
 import type { SceneModule } from '@spectrastage/engine';
 
+/*
+ * Keys: 0 = none, 1 = green screen (green cut out, soft edge, no green fringe), 2 = black is
+ * see-through (light adds onto the scene – e.g. particles or a logo on black).
+ * uOver = 1: played in over the running scene – output with premultiplied alpha.
+ */
 const FRAG = /* glsl */ `
 uniform sampler2D map;
 uniform vec4 uFit; // scale xy, offset xy (picture uv -> video uv)
 uniform float uA;
+uniform float uKey;
+uniform float uOver;
 varying vec2 vUv;
 void main() {
   vec2 uv = vUv * uFit.xy + uFit.zw;
   if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
-    gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+    gl_FragColor = uOver > 0.5 ? vec4(0.0) : vec4(0.0, 0.0, 0.0, 1.0);
     return;
   }
-  gl_FragColor = vec4(texture2D(map, uv).rgb * uA, 1.0);
+  vec3 c = texture2D(map, uv).rgb;
+  float a = 1.0;
+  if (uKey > 0.5 && uKey < 1.5) {
+    // how much greener than the other two channels
+    float g = c.g - max(c.r, c.b);
+    a = 1.0 - smoothstep(0.06, 0.22, g);
+    // spill: no green fringe on the edges
+    c.g = min(c.g, max(c.r, c.b) + 0.04);
+    c *= a;
+  } else if (uKey > 1.5) {
+    // black = no light: brightness is the coverage (premultiplied, the colour stays)
+    a = max(c.r, max(c.g, c.b));
+  }
+  if (uOver > 0.5) gl_FragColor = vec4(c * uA, a * uA);
+  else gl_FragColor = vec4(c * uA, 1.0);
 }
 `;
 
@@ -35,7 +56,13 @@ export const wallVideoScene: SceneModule = {
     const tex = new THREE.VideoTexture(video);
     tex.colorSpace = THREE.SRGBColorSpace;
     const mat = new THREE.ShaderMaterial({
-      uniforms: { map: { value: tex }, uFit: { value: new THREE.Vector4(1, 1, 0, 0) }, uA: { value: 0 } },
+      uniforms: {
+        map: { value: tex },
+        uFit: { value: new THREE.Vector4(1, 1, 0, 0) },
+        uA: { value: 0 },
+        uKey: { value: 0 },
+        uOver: { value: ctx.transparent ? 1 : 0 },
+      },
       vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
       fragmentShader: FRAG,
       depthTest: false,
@@ -99,8 +126,10 @@ export const wallVideoScene: SceneModule = {
         const fadeIn = Math.min(1, Math.max(0, t / 0.6));
         const fadeOut = dur ? Math.min(1, Math.max(0, (dur - t) / 0.8)) : 1;
         mat.uniforms.uA!.value = ready ? fadeIn * fadeOut : 0;
+        const key = String(params.key ?? 'none');
+        mat.uniforms.uKey!.value = key === 'green' ? 1 : key === 'black' ? 2 : 0;
         r.setRenderTarget(target);
-        r.setClearColor(0x000000, 1);
+        r.setClearColor(0x000000, ctx.transparent ? 0 : 1);
         r.clear(true, true, false);
         if (ready) r.render(scene, cam);
       },

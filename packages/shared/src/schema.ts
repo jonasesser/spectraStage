@@ -572,6 +572,10 @@ export const SessionStateSchema = z.object({
         at: z.number(),
         /** Length (s). */
         sec: z.number().min(0.5).max(600),
+        /** How its background is treated: green screen / black cut out (it then lies over the scene). */
+        key: z.enum(['none', 'green', 'black']).optional(),
+        /** Id within an imported show package (a new import replaces it instead of adding). */
+        pkg: z.string().max(60).optional(),
       }),
     )
     .max(40)
@@ -631,9 +635,26 @@ export const SessionStateSchema = z.object({
       title: z.string().max(80),
       subtitle: z.string().max(120),
       footer: z.string().max(80).optional(),
+      /** The logo shown now (one of `logos`). */
       logoId: z.string().max(40).nullable(),
-      /** Logo aspect (w / h), known after upload. */
+      /** Its aspect (w / h). */
       logoAspect: z.number().min(0.05).max(20).optional(),
+      /** All logos of the show to choose from (uploaded or from a show package). */
+      logos: z
+        .array(
+          z.object({
+            id: z.string().max(40),
+            name: z.string().max(60),
+            aspect: z.number().min(0.05).max(20),
+            pkg: z.string().max(60).optional(),
+            /** 'frame': a full-picture overlay (logo placed in a 16:9 picture, transparent around). */
+            kind: z.enum(['logo', 'frame']).optional(),
+          }),
+        )
+        .max(24)
+        .optional(),
+      /** The overlay shown over everything on the main wall (one of `logos` of kind 'frame'). */
+      frameId: z.string().max(40).nullable().optional(),
       until: z.number(),
     })
     .nullable()
@@ -716,6 +737,7 @@ export const CommandSchema = z.discriminatedUnion('t', [
   }),
   z.object({ t: z.literal('object.delete'), id: z.string().max(40) }),
   z.object({ t: z.literal('video.delete'), id: z.string().max(40) }),
+  z.object({ t: z.literal('video.setKey'), id: z.string().max(40), key: z.enum(['none', 'green', 'black']) }),
   /** Unlock private themes for this show (checked on the server against its fixed code). */
   z.object({ t: z.literal('theme.unlock'), code: z.string().min(1).max(64) }),
   /** Lock private themes again (surfaces using them fall back to the default theme). */
@@ -750,6 +772,11 @@ export const CommandSchema = z.discriminatedUnion('t', [
   z.object({ t: z.literal('greeting.delete'), id: z.string().max(40) }),
   z.object({ t: z.literal('greeting.deleteAll') }),
   z.object({ t: z.literal('brand.removeLogo') }),
+  /** Show this logo (null: none). */
+  z.object({ t: z.literal('brand.useLogo'), id: z.string().max(40).nullable() }),
+  z.object({ t: z.literal('brand.deleteLogo'), id: z.string().max(40) }),
+  /** Show this overlay over the main wall (null: none). */
+  z.object({ t: z.literal('brand.useFrame'), id: z.string().max(40).nullable() }),
   /** Replace a built-in sound (null = back to the default). */
   z.object({
     t: z.literal('sound.choose'),

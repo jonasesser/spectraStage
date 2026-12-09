@@ -2384,7 +2384,11 @@ export class StageRenderer {
     const facade = state.facade;
     const facadeEdit = !!state.facadeEdit && state.facadeEdit > now;
     const lampsOn = !!facade?.lamps?.length && (facade.lampFx ?? 'auto') !== 'off' && env > 0.01;
+    // the overlay picture of the branding (logo placed in a 16:9 frame) over the main wall
+    const frameId = state.brand?.frameId ?? null;
+    const frameImg = frameId ? (this.logoImage?.(frameId) ?? null) : null;
     if (
+      !frameImg &&
       all.length === 0 &&
       !live.length &&
       !(flights.length && this.ghostImages) &&
@@ -2529,6 +2533,14 @@ export class StageRenderer {
         drawFacadeOutline(g, facade, mainF.rect, now);
         drew = true;
       }
+    }
+    if (frameImg && mainF) {
+      // as wide as the wall, standing on its bottom edge (a logo bottom right stays bottom right)
+      const r = mainF.rect;
+      const fw = r.w;
+      const fh = fw * (9 / 16);
+      g.drawImage(frameImg, r.x, r.y + r.h - fh, fw, fh);
+      drew = true;
     }
     if (flights.length && this.ghostImages) {
       for (const f of flights) {

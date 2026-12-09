@@ -353,8 +353,21 @@ const scenes: SceneManifest[] = [
     colors: ['#000000', '#3a6cff'],
     oneShotSec: 10,
     sides: ['main'],
+    // a keyed video (green screen / black) lies over the running scene, others replace it
+    overlay: 'hide',
     params: [
       { key: 'video', label: L('Video', 'Video'), type: 'video', default: '' },
+      {
+        key: 'key',
+        label: L('Background', 'Hintergrund'),
+        type: 'select',
+        options: [
+          { value: 'none', label: L('Keep (video covers the scene)', 'Behalten (Video deckt die Szene ab)') },
+          { value: 'green', label: L('Green screen – cut out', 'Greenscreen – ausstanzen') },
+          { value: 'black', label: L('Black is see-through', 'Schwarz wird durchsichtig') },
+        ],
+        default: 'none',
+      },
       {
         key: 'fit',
         label: L('Picture', 'Bild'),

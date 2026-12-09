@@ -31,6 +31,12 @@ import {
 import type { Store, TokenRow } from './db.ts';
 import type { Greeting } from '@spectrastage/shared';
 
+/** All logo files a branding refers to. */
+function logoIds(b: SessionState['brand']): string[] {
+  if (!b) return [];
+  return [...new Set([...(b.logos ?? []).map((l) => l.id), ...(b.logoId ? [b.logoId] : [])])];
+}
+
 /** How long a guest effect (heart, firework …) plays (ms) – same as FX_SEC of the winter theme. */
 const FX_MS = 8000;
 import type { Config } from './config.ts';
@@ -160,7 +166,7 @@ export class Hub {
     const next = structuredClone(ls.state);
     next.brand = null;
     this.commit(ls, next, 'system', 'branding expired');
-    if (b.logoId) this.onVideoGone?.(ls.state.id, `l-${b.logoId}`);
+    for (const id of logoIds(b)) this.onVideoGone?.(ls.state.id, `l-${id}`);
   }
 
   // -------------------------------------------------------------------------
@@ -362,20 +368,90 @@ export class Hub {
     for (const ls of this.live.values()) this.pumpGreetings(ls);
   }
 
-  /** A new logo for the show's private branding (the file is stored by the caller). */
-  setLogo(sessionId: string, id: string, aspect: number): boolean {
+  /**
+   * A show package was unpacked (files stored by the caller): logos, videos and texts go into the
+   * show. Items with the same package id replace the earlier ones (their files go).
+   */
+  applyPackage(
+    sessionId: string,
+    pkg: {
+      brand?: { title?: string; subtitle?: string; footer?: string; until?: number; activeLogo?: string };
+      logos: { id: string; pkg: string; name: string; aspect: number; kind?: 'logo' | 'frame' }[];
+      frame?: string;
+      videos: { id: string; pkg: string; name: string; sec: number; key?: 'none' | 'green' | 'black' }[];
+    },
+  ): boolean {
     const ls = this.live.get(sessionId) ?? this.load(sessionId);
     if (!ls) return false;
     const now = this.now();
     const next = structuredClone(ls.state);
-    const old = next.brand?.logoId ?? null;
-    next.brand = {
-      ...(next.brand ?? { title: '', subtitle: '', until: now + BRAND_DEFAULT_MS }),
-      logoId: id,
-      logoAspect: Math.min(20, Math.max(0.05, aspect)),
-    };
+    const gone: string[] = [];
+    // logos
+    const b = next.brand ?? { title: '', subtitle: '', logoId: null, until: now + 21 * 86400_000 };
+    const newPkgs = new Set(pkg.logos.map((l) => l.pkg));
+    const keep = (b.logos ?? []).filter((l) => {
+      if (l.pkg && newPkgs.has(l.pkg)) {
+        gone.push(`l-${l.id}`);
+        return false;
+      }
+      return true;
+    });
+    b.logos = [
+      ...keep,
+      ...pkg.logos.map((l) => ({ id: l.id, name: l.name, aspect: l.aspect, pkg: l.pkg })),
+    ].slice(-16);
+    if (pkg.brand?.title !== undefined) b.title = pkg.brand.title;
+    if (pkg.brand?.subtitle !== undefined) b.subtitle = pkg.brand.subtitle;
+    if (pkg.brand?.footer !== undefined) b.footer = pkg.brand.footer;
+    if (pkg.brand?.until) b.until = Math.min(now + 30 * 86400_000, Math.max(now + 3600_000, pkg.brand.until));
+    const plain = pkg.logos.filter((l) => l.kind !== 'frame');
+    const active =
+      plain.find((l) => l.pkg === pkg.brand?.activeLogo) ??
+      (b.logoId && b.logos.some((l) => l.id === b.logoId) ? null : plain[0]);
+    if (active) {
+      b.logoId = active.id;
+      b.logoAspect = active.aspect;
+    }
+    next.brand = b;
+    // videos
+    const vPkgs = new Set(pkg.videos.map((v) => v.pkg));
+    const vids = (next.videos ?? []).filter((v) => {
+      if (v.pkg && vPkgs.has(v.pkg)) {
+        gone.push(v.id);
+        return false;
+      }
+      return true;
+    });
+    next.videos = [
+      ...vids,
+      ...pkg.videos.map((v) => ({
+        id: v.id,
+        name: v.name,
+        at: now,
+        sec: v.sec,
+        pkg: v.pkg,
+        ...(v.key ? { key: v.key } : {}),
+      })),
+    ].slice(-40);
+    this.commit(ls, next, 'system', 'show package');
+    for (const f of gone) this.onVideoGone?.(sessionId, f);
+    return true;
+  }
+
+  /** A new logo for the show's private branding (the file is stored by the caller). */
+  setLogo(sessionId: string, id: string, aspect: number, name = 'Logo'): boolean {
+    const ls = this.live.get(sessionId) ?? this.load(sessionId);
+    if (!ls) return false;
+    const now = this.now();
+    const next = structuredClone(ls.state);
+    const a = Math.min(20, Math.max(0.05, aspect));
+    const b = next.brand ?? { title: '', subtitle: '', logoId: null, until: now + BRAND_DEFAULT_MS };
+    const logos = [...(b.logos ?? []), { id, name: name.slice(0, 60) || 'Logo', aspect: a }];
+    // at most 24: the oldest go
+    const dropped = logos.slice(0, Math.max(0, logos.length - 24));
+    next.brand = { ...b, logos: logos.slice(-24), logoId: id, logoAspect: a };
     this.commit(ls, next, 'system', 'logo');
-    if (old) this.onVideoGone?.(sessionId, `l-${old}`);
+    for (const d of dropped) this.onVideoGone?.(sessionId, `l-${d.id}`);
     return true;
   }
 
@@ -678,7 +754,7 @@ export class Hub {
       }
       unlockThemes = this.catalog.themes.filter((t) => t.locked).map((t) => t.id);
     }
-    const prevLogo = ls.state.brand?.logoId ?? null;
+    const prevLogos = logoIds(ls.state.brand);
 
     const rtts = Object.entries(ls.presence.devices)
       .filter(([, p]) => p.online && p.telemetry)
@@ -699,7 +775,8 @@ export class Hub {
         const before = ls.state;
         this.commit(ls, next, controller.name, r.summary);
         this.afterGreetings(ls, before);
-        if (prevLogo && next.brand?.logoId !== prevLogo) this.onVideoGone?.(ls.state.id, `l-${prevLogo}`);
+        const nowLogos = new Set(logoIds(next.brand));
+        for (const id of prevLogos) if (!nowLogos.has(id)) this.onVideoGone?.(ls.state.id, `l-${id}`);
         if (cmd.t === 'video.delete') this.onVideoGone?.(ls.state.id, cmd.id);
         if (cmd.t === 'sound.delete') this.onVideoGone?.(ls.state.id, `s-${cmd.id}`);
         if (cmd.t === 'ghost.delete' || cmd.t === 'ghost.deleteAll')

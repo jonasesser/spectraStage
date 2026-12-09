@@ -65,6 +65,7 @@ export function SettingsView() {
       </section>
 
       {hasPrivateThemes && <PrivateTheme L={L} />}
+      <ShowPackage L={L} />
       {(state.unlocked?.length ?? 0) > 0 || state.brand ? <Branding L={L} /> : null}
       {state.unlocked?.includes('winter') || state.guestWall ? <GuestWall L={L} /> : null}
 
@@ -618,25 +619,6 @@ function Branding({ L }: { L: Tr }) {
     setSubtitle(b?.subtitle ?? '');
     setFooter(b?.footer ?? '');
   }, [b?.title, b?.subtitle, b?.footer]);
-  const [logoUrl, setLogoUrl] = useState<string | null>(null);
-  useEffect(() => {
-    if (!b?.logoId) return setLogoUrl(null);
-    let url: string | null = null;
-    let gone = false;
-    void fetch(`/api/brand/logo/${encodeURIComponent(b.logoId)}`, {
-      headers: { authorization: `Bearer ${store.conn.authToken}` },
-    })
-      .then((r) => (r.ok ? r.blob() : null))
-      .then((blob) => {
-        if (!blob || gone) return;
-        url = URL.createObjectURL(blob);
-        setLogoUrl(url);
-      });
-    return () => {
-      gone = true;
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [b?.logoId, store]);
 
   const save = (patch: { title?: string; subtitle?: string; footer?: string; until?: number }) =>
     store.send({ t: 'brand.set', ...patch });
@@ -652,7 +634,8 @@ function Branding({ L }: { L: Tr }) {
       img.src = URL.createObjectURL(f);
     });
     setMsg(L('Uploading …', 'Lade hoch …'));
-    const r = await fetch(`/api/brand/logo?aspect=${aspect.toFixed(3)}`, {
+    const nm = encodeURIComponent(f.name.replace(/\.[^.]+$/, '').slice(0, 60) || 'Logo');
+    const r = await fetch(`/api/brand/logo?aspect=${aspect.toFixed(3)}&name=${nm}`, {
       method: 'POST',
       headers: { authorization: `Bearer ${store.conn.authToken}`, 'content-type': f.type },
       body: f,
@@ -699,15 +682,8 @@ function Branding({ L }: { L: Tr }) {
         />
       </label>
       <div className="row" style={{ alignItems: 'center' }}>
-        {logoUrl && (
-          <img
-            src={logoUrl}
-            alt=""
-            style={{ maxHeight: 56, maxWidth: 160, background: '#111', padding: 6, borderRadius: 6 }}
-          />
-        )}
         <label className="btn" style={{ cursor: 'pointer' }}>
-          {b?.logoId ? L('Replace logo', 'Logo ersetzen') : L('Upload logo', 'Logo hochladen')}
+          {L('Add a logo', 'Logo hinzufügen')}
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
@@ -719,12 +695,82 @@ function Branding({ L }: { L: Tr }) {
             }}
           />
         </label>
-        {b?.logoId && (
-          <button className="btn" onClick={() => store.send({ t: 'brand.removeLogo' })}>
-            {L('Remove logo', 'Logo entfernen')}
-          </button>
-        )}
       </div>
+      {b?.logos?.some((l) => l.kind === 'frame') && (
+        <div>
+          <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
+            {L(
+              'Overlay over the main wall (always on top)',
+              'Einblendung über der Hauptwand (immer obenauf)',
+            )}
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {b.logos
+              .filter((l) => l.kind === 'frame')
+              .map((l) => (
+                <button
+                  key={l.id}
+                  className={`chip${b.frameId === l.id ? ' on' : ''}`}
+                  style={{ padding: 6, minHeight: 64, background: '#000' }}
+                  onClick={() => store.send({ t: 'brand.useFrame', id: l.id })}
+                  title={l.name}
+                >
+                  <LogoThumb id={l.id} />
+                </button>
+              ))}
+            <button
+              className={`chip${!b.frameId ? ' on' : ''}`}
+              style={{ minHeight: 64 }}
+              onClick={() => store.send({ t: 'brand.useFrame', id: null })}
+            >
+              {L('None', 'Keine')}
+            </button>
+          </div>
+        </div>
+      )}
+      {b?.logos?.some((l) => l.kind !== 'frame') && (
+        <div>
+          <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
+            {L('Logo shown', 'Gezeigtes Logo')}
+          </div>
+          <div className="row" style={{ flexWrap: 'wrap' }}>
+            {b.logos
+              .filter((l) => l.kind !== 'frame')
+              .map((l) => (
+                <div key={l.id} className="stack" style={{ gap: 4, alignItems: 'center' }}>
+                  <button
+                    className={`chip${b.logoId === l.id ? ' on' : ''}`}
+                    style={{ padding: 6, minHeight: 64 }}
+                    onClick={() => store.send({ t: 'brand.useLogo', id: l.id })}
+                    title={l.name}
+                  >
+                    <LogoThumb id={l.id} />
+                  </button>
+                  <span className="small" style={{ maxWidth: 120, textAlign: 'center' }}>
+                    {l.name}{' '}
+                    <button
+                      className="btn small ghost"
+                      title={L('Delete', 'Löschen')}
+                      onClick={() =>
+                        window.confirm(L('Delete this logo?', 'Dieses Logo löschen?')) &&
+                        store.send({ t: 'brand.deleteLogo', id: l.id })
+                      }
+                    >
+                      🗑
+                    </button>
+                  </span>
+                </div>
+              ))}
+            <button
+              className={`chip${!b.logoId ? ' on' : ''}`}
+              style={{ minHeight: 64 }}
+              onClick={() => store.send({ t: 'brand.useLogo', id: null })}
+            >
+              {L('No logo', 'Kein Logo')}
+            </button>
+          </div>
+        </div>
+      )}
       <p className="muted small" style={{ margin: 0 }}>
         {L(
           'Tip: a white or light logo on a transparent background (PNG) works best on the wall.',
@@ -1004,6 +1050,113 @@ function GuestWall({ L }: { L: Tr }) {
             </button>
           )}
         </div>
+      )}
+    </section>
+  );
+}
+
+/** Small picture of a logo of the show's branding (loaded with the show's token). */
+function LogoThumb({ id }: { id: string }) {
+  const store = useStore();
+  const [url, setUrl] = useState<string | null>(null);
+  useEffect(() => {
+    let u: string | null = null;
+    let gone = false;
+    void fetch(`/api/brand/logo/${encodeURIComponent(id)}`, {
+      headers: { authorization: `Bearer ${store.conn.authToken}` },
+    })
+      .then((r) => (r.ok ? r.blob() : null))
+      .then((blob) => {
+        if (!blob || gone) return;
+        u = URL.createObjectURL(blob);
+        setUrl(u);
+      });
+    return () => {
+      gone = true;
+      if (u) URL.revokeObjectURL(u);
+    };
+  }, [id, store]);
+  return url ? (
+    <img src={url} alt="" style={{ height: 52, maxWidth: 110, objectFit: 'contain' }} />
+  ) : (
+    <span style={{ display: 'inline-block', width: 52, height: 52 }} />
+  );
+}
+
+/**
+ * Show package: one ZIP with the private things of a show (logos, videos, texts) – prepared
+ * outside the repository and imported here in one go.
+ */
+function ShowPackage({ L }: { L: Tr }) {
+  const store = useStore();
+  const { role } = useShow();
+  const [msg, setMsg] = useState<string | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  if (role !== 'owner') return null;
+  const onFile = (f: File) => {
+    setMsg(null);
+    setBusy('0 %');
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/package');
+    xhr.setRequestHeader('authorization', `Bearer ${store.conn.authToken}`);
+    xhr.setRequestHeader('content-type', 'application/zip');
+    xhr.upload.onprogress = (e) =>
+      e.lengthComputable && setBusy(`${Math.round((e.loaded / e.total) * 100)} %`);
+    xhr.onload = () => {
+      setBusy(null);
+      try {
+        const d = JSON.parse(xhr.responseText) as {
+          name?: string;
+          logos?: number;
+          videos?: number;
+          skipped?: string[];
+          message?: string;
+        };
+        if (xhr.status >= 300)
+          return setMsg(`${L('Import failed', 'Import fehlgeschlagen')}: ${d.message ?? xhr.status}`);
+        setMsg(
+          `✅ ${d.name ?? ''}: ${d.logos ?? 0} ${L('logos', 'Logos')}, ${d.videos ?? 0} ${L('videos', 'Videos')}` +
+            (d.skipped?.length ? ` · ${L('skipped', 'übersprungen')}: ${d.skipped.join(', ')}` : ''),
+        );
+      } catch {
+        setMsg(L('Import failed', 'Import fehlgeschlagen'));
+      }
+    };
+    xhr.onerror = () => {
+      setBusy(null);
+      setMsg(L('Import failed', 'Import fehlgeschlagen'));
+    };
+    xhr.send(f);
+  };
+  return (
+    <section className="panel stack">
+      <h2>{L('Show package', 'Show-Paket')}</h2>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'Imports a prepared package (logos, videos, texts) into this show in one go. A newer package replaces the same items.',
+          'Importiert ein vorbereitetes Paket (Logos, Videos, Texte) in einem Rutsch in diese Show. Ein neueres Paket ersetzt dieselben Inhalte.',
+        )}
+      </p>
+      <label className="btn primary" style={{ cursor: busy ? 'wait' : 'pointer' }}>
+        {busy
+          ? `${L('Uploading', 'Lädt hoch')} ${busy}`
+          : L('Import show package (.zip)', 'Show-Paket importieren (.zip)')}
+        <input
+          type="file"
+          accept=".zip,application/zip"
+          hidden
+          disabled={!!busy}
+          onChange={(e) => {
+            const f = e.target.files?.[0];
+            e.target.value = '';
+            if (f) onFile(f);
+          }}
+        />
+      </label>
+      {msg && (
+        <p className="small" style={{ margin: 0 }}>
+          {msg}
+        </p>
       )}
     </section>
   );
