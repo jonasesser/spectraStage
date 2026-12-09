@@ -8,3 +8,6 @@ coverage/
 test-results/
 playwright-report/
 .DS_Store
+
+# local scratch files from Claude sessions
+.tmp-claude/
