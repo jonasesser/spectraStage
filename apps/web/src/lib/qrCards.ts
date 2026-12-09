@@ -6,7 +6,9 @@
  */
 import QRCode from 'qrcode';
 
-export type QrStyleId = 'logo' | 'verlauf' | 'blau' | 'gold' | 'hell' | 'klassisch';
+/** Colours of the code's dots (the card background is chosen separately). */
+export type QrStyleId = 'logo' | 'verlauf' | 'blau' | 'gold' | 'klassisch';
+export type CardBg = 'dark' | 'light';
 
 export interface QrStyle {
   /** card background */
@@ -18,6 +20,8 @@ export interface QrStyle {
   dots: string[];
   eye: string[];
   eyeIn: string[];
+  /** colour of the round patch behind the logo (default: the panel's) */
+  holeBg?: string;
 }
 
 const NAVY_TO_GOLD = ['#071a3a', '#16386f', '#7a5a22', '#9c7130'];
@@ -47,14 +51,6 @@ export const QR_STYLES: Record<Exclude<QrStyleId, 'logo'>, QrStyle> = {
     eye: ['#fff1d2', '#d6a85a'],
     eyeIn: ['#fff1d2', '#e9c37a'],
   },
-  hell: {
-    card: 'light',
-    panel: '#ffffff',
-    modern: true,
-    dots: NAVY_TO_GOLD,
-    eye: ['#0a1d3d', '#8a6224'],
-    eyeIn: ['#0a1d3d', '#9c7130'],
-  },
   klassisch: {
     card: 'dark',
     panel: '#fffdf7',
@@ -65,13 +61,24 @@ export const QR_STYLES: Record<Exclude<QrStyleId, 'logo'>, QrStyle> = {
   },
 };
 
-/** The style for an id; 'logo' builds its gradient from the logo's colours. */
-export function styleFor(id: QrStyleId, logoColors: string[] | null): QrStyle {
-  if (id !== 'logo') return QR_STYLES[id];
+/**
+ * The style for dot colours + card background; 'logo' builds its gradient from the logo's colours.
+ * The code always sits on its own panel (light, or night blue for gold dots), so every colour
+ * combination keeps its contrast on either card.
+ */
+export function styleFor(id: QrStyleId, logoColors: string[] | null, card: CardBg = 'dark'): QrStyle {
+  if (id !== 'logo') return { ...(QR_STYLES[id] ?? QR_STYLES.verlauf), card };
   const c = logoColors && logoColors.length ? logoColors : NAVY_TO_GOLD;
   const a = c[0]!,
     b = c[c.length - 1]!;
-  return { card: 'light', panel: '#ffffff', modern: true, dots: c, eye: [a, b], eyeIn: [a, b] };
+  return {
+    card,
+    panel: card === 'dark' ? '#fffdf7' : '#ffffff',
+    modern: true,
+    dots: c,
+    eye: [a, b],
+    eyeIn: [a, b],
+  };
 }
 
 const HOLE = 9; // modules kept free in the middle (~7 % of a version-4 code; level H restores 30 %)
@@ -117,7 +124,11 @@ export function qrCodeSvg(text: string, st: QrStyle, logo: string | null): strin
     `<rect x="${x + 2}" y="${y + 2}" width="3" height="3" rx="0.95" fill="url(#${id}i)"/>`;
   const r = HOLE / 2 - 0.35;
   const emblem = logo
-    ? `<circle cx="${c}" cy="${c}" r="${r}" fill="${st.panel}"/><image href="${logo}" x="${c - r * 0.8}" y="${c - r * 0.8}" width="${r * 1.6}" height="${r * 1.6}" preserveAspectRatio="xMidYMid meet"/>`
+    ? `<circle cx="${c}" cy="${c}" r="${r}" fill="${st.holeBg ?? st.panel}"/>${
+        st.holeBg && st.holeBg.toLowerCase() !== st.panel.toLowerCase()
+          ? `<circle cx="${c}" cy="${c}" r="${r - 0.14}" fill="none" stroke="url(#${id}e)" stroke-width="0.28"/>`
+          : ''
+      }<image href="${logo}" x="${c - r * 0.8}" y="${c - r * 0.8}" width="${r * 1.6}" height="${r * 1.6}" preserveAspectRatio="xMidYMid meet"/>`
     : `<circle cx="${c}" cy="${c}" r="${r}" fill="${st.panel}"/><circle cx="${c}" cy="${c}" r="${r - 0.45}" fill="none" stroke="url(#${id}e)" stroke-width="0.28"/>` +
       star(c, c, r * 0.62, `url(#${id}i)`);
   const grad = (suffix: string, cols: string[]) =>

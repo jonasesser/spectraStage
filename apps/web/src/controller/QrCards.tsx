@@ -17,6 +17,7 @@ import {
   sheetHtml,
   type SheetLayoutId,
   styleFor,
+  type CardBg,
   type QrStyleId,
 } from '../lib/qrCards.ts';
 import { useShow, useStore } from './store.ts';
@@ -28,7 +29,10 @@ const K_STEPS = 'ss.qr.steps';
 const K_LAYOUT = 'ss.qr.layout';
 const STAR = '★';
 
-const STYLE_IDS: QrStyleId[] = ['logo', 'verlauf', 'blau', 'gold', 'hell', 'klassisch'];
+const STYLE_IDS: QrStyleId[] = ['logo', 'verlauf', 'blau', 'gold', 'klassisch'];
+const K_CARD = 'ss.qr.card';
+const K_LOGO_BG = 'ss.qr.logoBg';
+const LOGO_BG_PRESETS = ['#ffffff', '#0a1d3d', '#e9c37a'] as const;
 
 function blobToDataUrl(b: Blob): Promise<string> {
   return new Promise((res, rej) => {
@@ -54,7 +58,17 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
   const [logoId, setLogoId] = useState<string>(
     saved && (saved === STAR || logos.some((l) => l.id === saved)) ? saved : preferred,
   );
-  const [style, setStyle] = useState<QrStyleId>((storage.get(K_STYLE) as QrStyleId) || 'logo');
+  const savedStyle = storage.get(K_STYLE);
+  const [style, setStyle] = useState<QrStyleId>(
+    savedStyle === 'hell'
+      ? 'verlauf'
+      : STYLE_IDS.includes(savedStyle as QrStyleId)
+        ? (savedStyle as QrStyleId)
+        : 'logo',
+  );
+  const [cardBg, setCardBg] = useState<CardBg>(
+    storage.get(K_CARD) === 'light' || savedStyle === 'hell' ? 'light' : 'dark',
+  );
   const [head, setHead] = useState(storage.get(K_HEAD) ?? 'Send your wishes');
   const [steps, setSteps] = useState(storage.get(K_STEPS) ?? 'Scan · Write · See it on the wall');
   const [layout, setLayout] = useState<SheetLayoutId>(
@@ -62,6 +76,7 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
       ? (storage.get(K_LAYOUT) as SheetLayoutId)
       : '6',
   );
+  const [logoBg, setLogoBg] = useState<string>(storage.get(K_LOGO_BG) ?? 'auto');
   const [logo, setLogo] = useState<string | null>(null);
   const [colors, setColors] = useState<string[] | null>(null);
   const [thumbs, setThumbs] = useState<Record<string, string>>({});
@@ -96,7 +111,10 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
   }, [logoId, thumbs]);
 
   const effStyle: QrStyleId = style === 'logo' && !logo ? 'verlauf' : style;
-  const st = useMemo(() => styleFor(effStyle, colors), [effStyle, colors]);
+  const st = useMemo(() => {
+    const base = styleFor(effStyle, colors, cardBg);
+    return logoBg === 'auto' ? base : { ...base, holeBg: logoBg };
+  }, [effStyle, colors, cardBg, logoBg]);
   const texts = { head: head.trim() || 'Send your wishes', steps: steps.trim() };
   const preview = useMemo(() => cardHtml(url, st, logo, texts), [url, st, logo, texts.head, texts.steps]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -113,7 +131,6 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
     verlauf: L('Blue → gold', 'Blau → Gold'),
     blau: L('Blue', 'Blau'),
     gold: L('Gold on night blue', 'Gold auf Nachtblau'),
-    hell: L('Light card', 'Helle Karte'),
     klassisch: L('Classic', 'Klassisch'),
   };
   const downloadSvg = () => {
@@ -147,7 +164,7 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
         <div className="stack" style={{ gap: 10, flex: 1, minWidth: 220 }}>
           <div>
             <div className="muted small" style={{ marginBottom: 4 }}>
-              {L('Style', 'Stil')}
+              {L('Dot colours', 'Farbe der Punkte')}
             </div>
             <div className="row" role="group" style={{ flexWrap: 'wrap' }}>
               {STYLE_IDS.map((id) => (
@@ -159,6 +176,30 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
                   onClick={() => pick(id)}
                 >
                   {names[id]}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="muted small" style={{ marginBottom: 4 }}>
+              {L('Card', 'Karte')}
+            </div>
+            <div className="row" role="group" style={{ flexWrap: 'wrap' }}>
+              {(
+                [
+                  ['dark', L('Night blue & gold', 'Nachtblau & Gold')],
+                  ['light', L('Light (saves toner)', 'Hell (spart Toner)')],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  className={`chip${cardBg === k ? ' on' : ''}`}
+                  onClick={() => {
+                    setCardBg(k);
+                    storage.set(K_CARD, k);
+                  }}
+                >
+                  {label}
                 </button>
               ))}
             </div>
@@ -191,6 +232,75 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
                 ✦ {L('Gold star', 'Goldstern')}
               </button>
             </div>
+            {logo && (
+              <div
+                className="row"
+                role="group"
+                style={{ flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}
+              >
+                <span className="muted small">{L('Behind the logo', 'Hinter dem Logo')}</span>
+                <button
+                  className={`chip${logoBg === 'auto' ? ' on' : ''}`}
+                  onClick={() => {
+                    setLogoBg('auto');
+                    storage.set(K_LOGO_BG, 'auto');
+                  }}
+                >
+                  {L('Like the code', 'Wie der Code')}
+                </button>
+                {LOGO_BG_PRESETS.map((c) => (
+                  <button
+                    key={c}
+                    className={`chip${logoBg === c ? ' on' : ''}`}
+                    title={c}
+                    onClick={() => {
+                      setLogoBg(c);
+                      storage.set(K_LOGO_BG, c);
+                    }}
+                  >
+                    <span
+                      style={{
+                        display: 'inline-block',
+                        width: 14,
+                        height: 14,
+                        borderRadius: 7,
+                        background: c,
+                        boxShadow: '0 0 0 1px rgba(255,255,255,0.35)',
+                        verticalAlign: '-2px',
+                        marginRight: 6,
+                      }}
+                    />
+                    {c === '#ffffff'
+                      ? L('White', 'Weiß')
+                      : c === '#0a1d3d'
+                        ? L('Night blue', 'Nachtblau')
+                        : L('Gold', 'Gold')}
+                  </button>
+                ))}
+                <label
+                  className={`chip${logoBg !== 'auto' && !LOGO_BG_PRESETS.includes(logoBg as never) ? ' on' : ''}`}
+                  style={{
+                    display: 'inline-flex',
+                    flexDirection: 'row',
+                    alignItems: 'center',
+                    gap: 6,
+                    cursor: 'pointer',
+                    margin: 0,
+                  }}
+                >
+                  <input
+                    type="color"
+                    value={logoBg.startsWith('#') ? logoBg : '#ffffff'}
+                    onChange={(e) => {
+                      setLogoBg(e.target.value);
+                      storage.set(K_LOGO_BG, e.target.value);
+                    }}
+                    style={{ width: 22, height: 18, padding: 0, border: 0, background: 'none', margin: 0 }}
+                  />
+                  {L('Own colour', 'Eigene Farbe')}
+                </label>
+              </div>
+            )}
             {!logos.length && (
               <div className="muted small" style={{ marginTop: 4 }}>
                 {L(
