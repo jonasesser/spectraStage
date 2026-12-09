@@ -3,8 +3,8 @@
  * snow, a gentle golden firework (no flashes) and a ring of light. Drawn on the surface overlay.
  */
 import type { ActorModule, EffectDrawInfo, EffectModule } from '@spectrastage/engine';
-import { TAU } from '@spectrastage/engine';
-import { blit, clamp01, easeOut, MOODS, rgba, smooth } from './kit.ts';
+import { hash01, TAU } from '@spectrastage/engine';
+import { blit, clamp01, easeOut, light, MOODS, rgba, smooth, streak } from './kit.ts';
 
 const GOLD = MOODS.gold!;
 /** Effects take the colour mood of the scene they play over. */
@@ -16,26 +16,24 @@ const glitter: EffectModule = {
   draw(g, i) {
     const M = mo(i);
     g.globalCompositeOperation = 'lighter';
-    const n = Math.round(160 * Math.max(0.5, Math.sqrt((i.w * i.h) / (1920 * 1080))));
+    const n = Math.round(200 * Math.max(0.5, Math.sqrt((i.w * i.h) / (1920 * 1080))));
     for (let j = 0; j < n; j++) {
       const x = i.rng() * i.w;
       const delay = i.rng() * 2.2;
       const sp = 0.25 + i.rng() * 0.35;
-      const star = i.rng() < 0.15;
+      const star = i.rng() < 0.12;
+      const size = 0.6 + i.rng() * 0.8;
+      const ph = i.rng() * TAU;
       const p = (i.t - delay) / 2.8;
       if (p < 0 || p > 1) continue;
       const y = (p * sp * 2.2 - 0.1) * i.h;
       const col = M.lights[j % M.lights.length]!;
-      const tw = 0.5 + 0.5 * Math.sin(i.t * 14 + j);
-      blit(
-        g,
-        star ? 'star' : 'dot',
-        col,
-        x + Math.sin(i.t * 3 + j) * 8 * k(i),
-        y,
-        (star ? 9 : 3) * k(i),
-        Math.sin(p * Math.PI) * tw,
-      );
+      // each flake of glitter turns as it falls: it flashes up now and then, crisp, never a blob
+      const tw = Math.pow(0.5 + 0.5 * Math.sin(i.t * (7 + (j % 5)) + ph), 3);
+      const a = Math.sin(p * Math.PI);
+      const px = x + Math.sin(i.t * 2.2 + ph) * 10 * k(i);
+      if (star) blit(g, 'star', M.hi, px, y, 16 * k(i) * size, a * (0.25 + 0.75 * tw), ph);
+      light(g, col, px, y, 1.6 * k(i) * size, a * (0.35 + 0.65 * tw), 0.5 + tw);
     }
     g.globalCompositeOperation = 'source-over';
   },
@@ -48,28 +46,45 @@ const shootingStar: EffectModule = {
   id: 'shootingStar',
   draw(g, i) {
     const M = mo(i);
+    g.globalCompositeOperation = 'lighter';
     for (let j = 0; j < 3; j++) {
       const delay = j * 0.9 + i.rng() * 0.4;
       const x0 = i.rng() * i.w * 0.6;
-      const y0 = i.rng() * i.h * 0.4;
-      const p = (i.t - delay) / 1.3;
-      if (p < 0 || p > 1) continue;
-      const L = Math.min(i.w, i.h) * 0.55;
-      const e = easeOut(p);
-      const x = x0 + e * L;
-      const y = y0 + e * L * 0.42;
-      const gr = g.createLinearGradient(x - L * 0.35, y - L * 0.15, x, y);
-      gr.addColorStop(0, rgba(M.main, 0));
-      gr.addColorStop(1, rgba(M.hi, Math.sin(p * Math.PI)));
-      g.strokeStyle = gr;
-      g.lineWidth = 3 * k(i);
-      g.lineCap = 'round';
-      g.beginPath();
-      g.moveTo(x - L * 0.35, y - L * 0.15);
-      g.lineTo(x, y);
-      g.stroke();
-      blit(g, 'star', M.hi, x, y, 22 * k(i), Math.sin(p * Math.PI), p * 3);
+      const y0 = i.rng() * i.h * 0.35;
+      const bend = (i.rng() - 0.5) * 0.25;
+      const dur = 1.5 + i.rng() * 0.4;
+      const p = (i.t - delay) / dur;
+      if (p < 0 || p > 1.25) continue;
+      const L = Math.min(i.w, i.h) * 0.75;
+      // along a gentle arc: falling a little more towards the end
+      const at = (q: number): [number, number] => {
+        const e = easeOut(clamp01(q));
+        return [x0 + e * L, y0 + e * L * 0.36 + e * e * L * (0.08 + bend)];
+      };
+      const life = Math.sin(clamp01(p) * Math.PI);
+      const fadeOut = 1 - smooth(0.85, 1.25, p);
+      const [hx, hy] = at(p);
+      // the trail: it grows while the star speeds up, then thins out and fades
+      const tail = 0.18 + 0.22 * smooth(0, 0.4, p);
+      const pts: [number, number][] = [];
+      for (let q = 0; q <= 24; q++) pts.push(at(p - (q / 24) * tail));
+      streak(g, pts, 5 * k(i), M.main, M.hi, life * fadeOut);
+      if (p <= 1) {
+        // the head: a crisp white-hot point with fine rays
+        light(g, M.hi, hx, hy, 3 * k(i), life, 2);
+        blit(g, 'star', M.hi, hx, hy, 26 * k(i), 0.7 * life, p * 2);
+      }
+      // a few sparks fall off and glow out behind it
+      for (let sp = 0; sp < 10; sp++) {
+        const st = (sp + 0.5) / 12;
+        const age = p - st;
+        if (age <= 0 || age > 0.5) continue;
+        const [sx, sy] = at(st);
+        const a = (1 - age / 0.5) * 0.8 * fadeOut;
+        light(g, M.lights[sp % M.lights.length]!, sx + Math.sin(sp * 7) * 6 * k(i), sy + age * age * 60 * k(i), 1.1 * k(i), a, 0.6);
+      }
     }
+    g.globalCompositeOperation = 'source-over';
   },
   sound(snd) {
     snd.chime({ notes: [2093, 2637, 3136], gain: 0.035, spacing: 0.25 });
@@ -80,16 +95,26 @@ const snowGust: EffectModule = {
   id: 'snowGust',
   draw(g, i) {
     const M = mo(i);
-    const n = Math.round(260 * Math.max(0.5, Math.sqrt((i.w * i.h) / (1920 * 1080))));
+    const n = Math.round(320 * Math.max(0.5, Math.sqrt((i.w * i.h) / (1920 * 1080))));
     const a = smooth(0, 0.4, i.t) * (1 - smooth(i.duration - 1, i.duration, i.t));
+    g.globalCompositeOperation = 'lighter';
     for (let j = 0; j < n; j++) {
       const y0 = i.rng() * i.h;
       const sp = 0.5 + i.rng();
-      const size = (1.5 + i.rng() * 3.5) * k(i);
+      const depth = i.rng();
       const x = ((i.rng() + i.t * sp * 0.45) % 1.3) * i.w * 1.0 - i.w * 0.15;
-      const y = y0 + Math.sin(i.t * 2 + j) * 20 * k(i) + i.t * 25 * k(i) * sp;
-      blit(g, 'dot', M.snow, x, y % i.h, size, a * (0.4 + (0.6 * sp) / 1.5));
+      const y = (y0 + Math.sin(i.t * 2 + j) * 20 * k(i) + i.t * 25 * k(i) * sp) % i.h;
+      // three depths: far = fine crisp flakes, middle, near = large, soft and out of focus
+      if (depth > 0.88) blit(g, 'glow', M.snow, x, y, (14 + depth * 10) * k(i) * sp, a * 0.35);
+      else {
+        const r = (0.7 + depth * 1.6) * k(i) * Math.sqrt(sp);
+        // fast flakes leave a short motion blur along the gust
+        if (sp > 1.1)
+          streak(g, [[x, y], [x - 26 * k(i) * sp, y - 5 * k(i) * sp]], r * 1.6, M.snow, '#ffffff', a * 0.35);
+        light(g, M.snow, x, y, r, a * (0.45 + 0.4 * depth), 0.4);
+      }
     }
+    g.globalCompositeOperation = 'source-over';
   },
   sound(snd) {
     snd.whoosh({ duration: 2.2, gain: 0.08 });
@@ -108,25 +133,32 @@ const goldFirework: EffectModule = {
       const lt = i.t - t0;
       // rising trail, then a soft burst that drifts down (brightness rises slowly: no flash)
       const rise = clamp01(lt / 0.9);
-      if (lt > 0 && rise < 1) blit(g, 'dot', M.main, cx, i.h - (i.h - cy) * easeOut(rise), 4 * k(i), 0.8);
+      if (lt > 0 && rise < 1) {
+        const ry = (q: number) => i.h - (i.h - cy) * easeOut(clamp01(q));
+        streak(g, [[cx, ry(rise)], [cx, ry(rise - 0.12)], [cx, ry(rise - 0.25)]], 3 * k(i), M.main, M.hi, 0.8);
+        light(g, M.hi, cx, ry(rise), 2.2 * k(i), 0.9, 1);
+      }
       const p = (lt - 0.9) / 2.6;
       if (p <= 0 || p >= 1) continue;
       const R = Math.min(i.w, i.h) * 0.22;
-      for (let j = 0; j < 48; j++) {
-        const a = (j / 48) * TAU + b;
-        const e = easeOut(p);
-        const x = cx + Math.cos(a) * R * e;
-        const y = cy + Math.sin(a) * R * e + p * p * R * 0.4;
+      for (let j = 0; j < 90; j++) {
+        // a real burst is a sphere: seen from the front, sparks fly out at many speeds
+        const hj = (n: number) => hash01(b * 7919 + j * 104729 + n * 31 + 17);
+        const a = (j / 90) * TAU + b + (hj(1) - 0.5) * 0.12;
+        const spd = Math.sqrt(1 - Math.pow(hj(2), 2) * 0.85);
+        const pos = (q: number): [number, number] => {
+          const e = easeOut(clamp01(q));
+          return [cx + Math.cos(a) * R * e * spd, cy + Math.sin(a) * R * e * spd + q * q * R * 0.4];
+        };
         const col = M.lights[(j + b) % M.lights.length]!;
-        blit(
-          g,
-          'dot',
-          col,
-          x,
-          y,
-          3.5 * k(i),
-          smooth(0, 0.15, p) * (1 - p) * (0.6 + 0.4 * Math.sin(p * 30 + j)),
-        );
+        const al = smooth(0, 0.15, p) * (1 - p);
+        // each spark draws a fine, fading trail; towards the end the sparks twinkle out
+        const pts: [number, number][] = [];
+        for (let q = 0; q <= 6; q++) pts.push(pos(p - q * 0.025 * (1 - p * 0.6)));
+        streak(g, pts, 2.4 * k(i), col, M.hi, al * 0.8);
+        const tw = p > 0.55 ? Math.pow(0.5 + 0.5 * Math.sin(p * 60 + j * 1.7), 2) : 1;
+        const [x, y] = pos(p);
+        light(g, col, x, y, 1.6 * k(i), al * tw, 0.8);
       }
     }
     g.globalCompositeOperation = 'source-over';
@@ -144,11 +176,26 @@ const ringOfLight: EffectModule = {
     for (let j = 0; j < 3; j++) {
       const p = clamp01(i.progress * 1.4 - j * 0.18);
       if (p <= 0 || p >= 1) continue;
-      g.strokeStyle = rgba(j === 1 ? M.hi : M.main, (1 - p) * 0.8);
-      g.lineWidth = m * 0.012 * (1 - p) + 1;
+      const R = easeOut(p) * m * 0.7;
+      const a = (1 - p) * 0.8;
+      // a fine ring of light with a soft glow, and points of light running along it
+      g.shadowColor = rgba(M.main, a);
+      g.shadowBlur = m * 0.02;
+      g.strokeStyle = rgba(j === 1 ? M.hi : M.main, a);
+      g.lineWidth = m * 0.005 * (1 - p) + 1;
       g.beginPath();
-      g.arc(i.w / 2, i.h / 2, easeOut(p) * m * 0.7, 0, TAU);
+      g.arc(i.w / 2, i.h / 2, R, 0, TAU);
       g.stroke();
+      g.shadowBlur = 0;
+      g.shadowColor = 'transparent';
+      g.globalCompositeOperation = 'lighter';
+      const n = 36;
+      for (let q = 0; q < n; q++) {
+        const an = (q / n) * TAU + p * (j % 2 ? -1 : 1) * 1.2;
+        const tw = 0.5 + 0.5 * Math.sin(q * 2.3 + p * 20);
+        light(g, M.hi, i.w / 2 + Math.cos(an) * R, i.h / 2 + Math.sin(an) * R, 1.8 * k(i), a * tw, 0.7);
+      }
+      g.globalCompositeOperation = 'source-over';
     }
   },
   sound(snd) {

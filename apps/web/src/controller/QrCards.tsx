@@ -17,7 +17,9 @@ import {
   sheetHtml,
   type SheetLayoutId,
   styleFor,
+  trimLogo,
   type CardBg,
+  type FieldBg,
   type QrStyleId,
 } from '../lib/qrCards.ts';
 import { useShow, useStore } from './store.ts';
@@ -31,6 +33,7 @@ const STAR = '★';
 
 const STYLE_IDS: QrStyleId[] = ['logo', 'verlauf', 'blau', 'gold', 'klassisch'];
 const K_CARD = 'ss.qr.card';
+const K_FIELD = 'ss.qr.field';
 const K_LOGO_BG = 'ss.qr.logoBg';
 const LOGO_BG_PRESETS = ['#ffffff', '#0a1d3d', '#e9c37a'] as const;
 
@@ -46,7 +49,7 @@ function blobToDataUrl(b: Blob): Promise<string> {
 export function QrCards({ url, L }: { url: string; L: Tr }) {
   const store = useStore();
   const { state } = useShow();
-  const logos = (state.brand?.logos ?? []).filter((l) => l.kind !== 'frame');
+  const logos = state.brand?.logos ?? [];
   // default logo: the package's logo without text (best in a small circle), else the current one
   const preferred =
     logos.find((l) => l.pkg === 'logo-mark')?.id ??
@@ -76,26 +79,31 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
       ? (storage.get(K_LAYOUT) as SheetLayoutId)
       : '6',
   );
+  const [field, setField] = useState<FieldBg>(
+    storage.get(K_FIELD) === 'dark' || (!storage.get(K_FIELD) && savedStyle === 'gold') ? 'dark' : 'light',
+  );
   const [logoBg, setLogoBg] = useState<string>(storage.get(K_LOGO_BG) ?? 'auto');
   const [logo, setLogo] = useState<string | null>(null);
   const [colors, setColors] = useState<string[] | null>(null);
-  const [thumbs, setThumbs] = useState<Record<string, string>>({});
+  // trimmed logos (null: empty or broken picture, not offered)
+  const [thumbs, setThumbs] = useState<Record<string, { url: string; aspect: number } | null>>({});
 
   // the logos as data URLs (they go into the printed SVG, so no blob: links)
   const logoKey = logos.map((l) => l.id).join(',');
   useEffect(() => {
     let gone = false;
     for (const l of logos) {
-      if (thumbs[l.id]) continue;
+      if (l.id in thumbs) continue;
       void fetch(`/api/brand/logo/${encodeURIComponent(l.id)}`, {
         headers: { authorization: `Bearer ${store.conn.authToken}` },
       })
         .then((r) => (r.ok ? r.blob() : null))
         .then((b) => (b ? blobToDataUrl(b) : null))
-        .then((d) => {
-          if (d && !gone) setThumbs((t) => ({ ...t, [l.id]: d }));
-        })
-        .catch(() => undefined);
+        .then((d) => (d ? trimLogo(d) : null))
+        .then(
+          (d) => !gone && setThumbs((t) => ({ ...t, [l.id]: d })),
+          () => !gone && setThumbs((t) => ({ ...t, [l.id]: null })),
+        );
     }
     return () => {
       gone = true;
@@ -104,7 +112,7 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
   }, [logoKey, store]);
 
   useEffect(() => {
-    const d = logoId === STAR ? null : (thumbs[logoId] ?? null);
+    const d = logoId === STAR ? null : (thumbs[logoId]?.url ?? null);
     setLogo(d);
     setColors(null);
     if (d) void logoColors(d).then(setColors, () => setColors(null));
@@ -112,9 +120,9 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
 
   const effStyle: QrStyleId = style === 'logo' && !logo ? 'verlauf' : style;
   const st = useMemo(() => {
-    const base = styleFor(effStyle, colors, cardBg);
+    const base = styleFor(effStyle, colors, cardBg, field);
     return logoBg === 'auto' ? base : { ...base, holeBg: logoBg };
-  }, [effStyle, colors, cardBg, logoBg]);
+  }, [effStyle, colors, cardBg, field, logoBg]);
   const texts = { head: head.trim() || 'Send your wishes', steps: steps.trim() };
   const preview = useMemo(() => cardHtml(url, st, logo, texts), [url, st, logo, texts.head, texts.steps]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -130,7 +138,7 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
     logo: L('Logo colours', 'Logo-Farben'),
     verlauf: L('Blue → gold', 'Blau → Gold'),
     blau: L('Blue', 'Blau'),
-    gold: L('Gold on night blue', 'Gold auf Nachtblau'),
+    gold: L('Gold', 'Gold'),
     klassisch: L('Classic', 'Klassisch'),
   };
   const downloadSvg = () => {
@@ -206,6 +214,30 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
           </div>
           <div>
             <div className="muted small" style={{ marginBottom: 4 }}>
+              {L('Field behind the code', 'Feld hinter dem Code')}
+            </div>
+            <div className="row" role="group" style={{ flexWrap: 'wrap' }}>
+              {(
+                [
+                  ['light', L('Light', 'Hell')],
+                  ['dark', L('Night blue with gold frame', 'Nachtblau mit Goldrahmen')],
+                ] as const
+              ).map(([k, label]) => (
+                <button
+                  key={k}
+                  className={`chip${field === k ? ' on' : ''}`}
+                  onClick={() => {
+                    setField(k);
+                    storage.set(K_FIELD, k);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div>
+            <div className="muted small" style={{ marginBottom: 4 }}>
               {L('In the middle', 'In der Mitte')}
             </div>
             <div className="row" role="group" style={{ flexWrap: 'wrap' }}>
@@ -219,12 +251,15 @@ export function QrCards({ url, L }: { url: string; L: Tr }) {
                 >
                   {thumbs[l.id] ? (
                     <img
-                      src={thumbs[l.id]}
+                      src={thumbs[l.id]!.url}
                       alt={l.name}
-                      style={{ height: 24, maxWidth: 70, objectFit: 'contain' }}
+                      style={{ height: 30, maxWidth: 90, objectFit: 'contain', display: 'block' }}
                     />
                   ) : (
-                    l.name
+                    <span className="small">
+                      {l.name}
+                      {l.id in thumbs ? ` (${L('empty', 'leer')})` : ''}
+                    </span>
                   )}
                 </button>
               ))}

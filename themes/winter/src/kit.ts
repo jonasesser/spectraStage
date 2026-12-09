@@ -145,6 +145,20 @@ export function mix(a: string, b: string, t: number): string {
   return `#${((1 << 24) | (c(16) << 16) | (c(8) << 8) | c(0)).toString(16).slice(1)}`;
 }
 
+/** The colour with more (k > 0) or less (k < 0) saturation, same brightness. */
+export function saturate(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+  const mx = Math.max(...c);
+  const avg = (c[0]! + c[1]! + c[2]!) / 3;
+  const o = c.map((x) => x + (x - avg) * k);
+  // keep the brightest channel where it was
+  const omx = Math.max(...o);
+  const f = omx > 0 ? mx / omx : 1;
+  const q = o.map((x) => Math.round(Math.max(0, Math.min(255, x * f))));
+  return `#${((1 << 24) | (q[0]! << 16) | (q[1]! << 8) | q[2]!).toString(16).slice(1)}`;
+}
+
 export const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 export const smooth = (a: number, b: number, v: number) => {
   const t = clamp01((v - a) / (b - a));
@@ -161,104 +175,196 @@ export const mod = (a: number, n: number) => ((a % n) + n) % n;
 // Sprites (pre-rendered once per colour)
 // ---------------------------------------------------------------------------
 
-export type SpriteKind = 'dot' | 'bokeh' | 'flake' | 'star' | 'glow';
+export type SpriteKind = 'dot' | 'bokeh' | 'flake' | 'star' | 'glow' | 'core';
+/** Sprite sizes: each light is drawn from the smallest sprite that is at least as large as it is
+ * on the wall, so even a big light on a 4K projector is never an upscaled (blurry) bitmap. */
+const SPRITE_TIERS = [32, 64, 128, 256, 512] as const;
 const SPRITE_PX = 128;
 const sprites = new Map<string, HTMLCanvasElement>();
+let spritePixels = 0;
 
-/** A soft light sprite (128 px square, centred). */
-export function sprite(kind: SpriteKind, color: string): HTMLCanvasElement {
-  const key = `${kind}|${color}`;
+/** Smooth bell-shaped falloff as gradient stops (no visible rings or shelves). */
+function bell(gr: CanvasGradient, color: string, a: number, from = 0, to = 1, steps = 10): void {
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const e0 = Math.exp(-4.6);
+    gr.addColorStop(from + (to - from) * u, rgba(color, (a * (Math.exp(-u * u * 4.6) - e0)) / (1 - e0)));
+  }
+}
+
+/** A light sprite (square, centred), `px` wide. */
+export function sprite(kind: SpriteKind, color: string, px: number = SPRITE_PX): HTMLCanvasElement {
+  const key = `${kind}|${color}|${px}`;
   let c = sprites.get(key);
   if (c) return c;
-  if (sprites.size > 900) sprites.clear();
+  if (spritePixels > 28_000_000 || sprites.size > 1400) {
+    sprites.clear();
+    spritePixels = 0;
+  }
   c = document.createElement('canvas');
-  c.width = c.height = SPRITE_PX;
+  c.width = c.height = px;
+  spritePixels += px * px;
   const g = c.getContext('2d')!;
-  const m = SPRITE_PX / 2;
+  const m = px / 2;
+  const SPRITE_PX_ = px;
+  if (kind === 'core') {
+    // a crisp point of light: small white-hot centre, the colour around it, short soft edge
+    const gr = g.createRadialGradient(m, m, 0, m, m, m);
+    gr.addColorStop(0, rgba('#ffffff', 1));
+    gr.addColorStop(0.16, rgba(mix(color, '#ffffff', 0.55), 0.98));
+    gr.addColorStop(0.34, rgba(color, 0.72));
+    gr.addColorStop(0.52, rgba(color, 0.26));
+    gr.addColorStop(0.7, rgba(color, 0.07));
+    gr.addColorStop(0.86, rgba(color, 0.015));
+    gr.addColorStop(1, rgba(color, 0));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, px, px);
+    sprites.set(key, c);
+    return c;
+  }
   if (kind === 'dot' || kind === 'glow') {
     const gr = g.createRadialGradient(m, m, 0, m, m, m);
     if (kind === 'dot') {
+      // a small bright core in a soft bell-shaped halo (no flat shelf that adds up to a blob)
       gr.addColorStop(0, rgba('#ffffff', 1));
-      gr.addColorStop(0.18, rgba(color, 0.95));
-      gr.addColorStop(0.45, rgba(color, 0.28));
-      gr.addColorStop(1, rgba(color, 0));
+      gr.addColorStop(0.07, rgba(mix(color, '#ffffff', 0.5), 0.97));
+      gr.addColorStop(0.16, rgba(color, 0.62));
+      bell(gr, color, 0.3, 0.24, 1, 10);
     } else {
-      gr.addColorStop(0, rgba(color, 0.55));
-      gr.addColorStop(0.35, rgba(color, 0.2));
-      gr.addColorStop(1, rgba(color, 0));
+      bell(gr, color, 0.5, 0, 1, 14);
     }
     g.fillStyle = gr;
-    g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
+    g.fillRect(0, 0, SPRITE_PX_, SPRITE_PX_);
   } else if (kind === 'bokeh') {
-    // out-of-focus light: flat disc with a slightly brighter rim and soft edge
-    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.96);
-    gr.addColorStop(0, rgba(color, 0.32));
-    gr.addColorStop(0.72, rgba(color, 0.38));
-    gr.addColorStop(0.88, rgba(color, 0.55));
-    gr.addColorStop(0.95, rgba(color, 0.2));
-    gr.addColorStop(1, rgba(color, 0));
-    g.fillStyle = gr;
+    // an out-of-focus light as a real lens draws it: an evenly lit disc, a little brighter
+    // towards a crisp (anti-aliased) rim, a faint ring inside it and the light slightly
+    // off-centre – no flat, cut-out circle
+    const R = m * 0.94;
+    g.save();
     g.beginPath();
-    g.arc(m, m, m * 0.96, 0, TAU);
+    g.arc(m, m, R, 0, TAU);
+    g.clip();
+    const gr = g.createRadialGradient(m - R * 0.12, m - R * 0.14, 0, m, m, R);
+    gr.addColorStop(0, rgba(color, 0.5));
+    gr.addColorStop(0.55, rgba(color, 0.52));
+    gr.addColorStop(0.8, rgba(color, 0.6));
+    gr.addColorStop(0.92, rgba(mix(color, '#ffffff', 0.3), 0.85));
+    gr.addColorStop(0.975, rgba(color, 0.55));
+    gr.addColorStop(1, rgba(color, 0.15));
+    g.fillStyle = gr;
+    g.fillRect(0, 0, px, px);
+    // the faint "onion" ring of real lenses
+    const rg = g.createRadialGradient(m, m, R * 0.5, m, m, R * 0.66);
+    rg.addColorStop(0, rgba(color, 0));
+    rg.addColorStop(0.5, rgba(color, 0.06));
+    rg.addColorStop(1, rgba(color, 0));
+    g.fillStyle = rg;
+    g.fillRect(0, 0, px, px);
+    g.restore();
+    // a soft bloom just outside the rim
+    const og = g.createRadialGradient(m, m, R * 0.9, m, m, m);
+    og.addColorStop(0, rgba(color, 0.1));
+    og.addColorStop(1, rgba(color, 0));
+    g.fillStyle = og;
+    g.beginPath();
+    g.arc(m, m, m, 0, TAU);
+    g.arc(m, m, R, 0, TAU, true);
     g.fill();
   } else if (kind === 'flake') {
-    // a six-armed ice crystal with a soft core
-    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.5);
-    gr.addColorStop(0, rgba(color, 0.9));
-    gr.addColorStop(1, rgba(color, 0));
+    // an ice crystal (stellar dendrite): six fine arms, each with three pairs of side branches
+    // that get shorter towards the tip, a small hexagonal plate in the middle, crisp strokes on
+    // a faint glow
+    const gr = g.createRadialGradient(m, m, 0, m, m, m);
+    bell(gr, color, 0.28, 0, 1, 10);
     g.fillStyle = gr;
-    g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
-    g.strokeStyle = rgba(color, 0.95);
+    g.fillRect(0, 0, SPRITE_PX_, SPRITE_PX_);
+    const R = m * 0.9;
     g.lineCap = 'round';
-    g.lineWidth = SPRITE_PX * 0.035;
+    g.lineJoin = 'round';
+    g.strokeStyle = rgba(color, 0.95);
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * TAU;
-      const ex = m + Math.cos(a) * m * 0.9;
-      const ey = m + Math.sin(a) * m * 0.9;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      const P = (d: number, side: number, len: number): [number, number] => {
+        const ba = a + side * 1.05;
+        return [m + ca * d + Math.cos(ba) * len, m + sa * d + Math.sin(ba) * len];
+      };
+      // the arm: a bit thicker at the root
+      g.lineWidth = SPRITE_PX_ * 0.03;
       g.beginPath();
       g.moveTo(m, m);
-      g.lineTo(ex, ey);
-      for (const k of [0.45, 0.68]) {
-        const bx = m + Math.cos(a) * m * 0.9 * k;
-        const by = m + Math.sin(a) * m * 0.9 * k;
-        for (const sd of [-1, 1]) {
-          const ba = a + sd * 0.75;
-          g.moveTo(bx, by);
-          g.lineTo(bx + Math.cos(ba) * m * 0.22, by + Math.sin(ba) * m * 0.22);
-        }
-      }
+      g.lineTo(m + ca * R * 0.55, m + sa * R * 0.55);
       g.stroke();
-    }
-  } else {
-    // twinkling star: bright core with four long rays
-    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.35);
-    gr.addColorStop(0, rgba('#ffffff', 1));
-    gr.addColorStop(0.3, rgba(color, 0.8));
-    gr.addColorStop(1, rgba(color, 0));
-    g.fillStyle = gr;
-    g.fillRect(0, 0, SPRITE_PX, SPRITE_PX);
-    for (const [dx, dy, len] of [
-      [1, 0, 1],
-      [0, 1, 1],
-      [0.7071, 0.7071, 0.45],
-      [0.7071, -0.7071, 0.45],
-    ] as const) {
-      const lg = g.createLinearGradient(
-        m - dx * m * len,
-        m - dy * m * len,
-        m + dx * m * len,
-        m + dy * m * len,
-      );
-      lg.addColorStop(0, rgba(color, 0));
-      lg.addColorStop(0.5, rgba('#ffffff', 0.9));
-      lg.addColorStop(1, rgba(color, 0));
-      g.strokeStyle = lg;
-      g.lineWidth = SPRITE_PX * 0.025;
+      g.lineWidth = SPRITE_PX_ * 0.02;
       g.beginPath();
-      g.moveTo(m - dx * m * len, m - dy * m * len);
-      g.lineTo(m + dx * m * len, m + dy * m * len);
+      g.moveTo(m + ca * R * 0.5, m + sa * R * 0.5);
+      g.lineTo(m + ca * R, m + sa * R);
       g.stroke();
+      g.lineWidth = SPRITE_PX_ * 0.016;
+      for (const [d, len] of [
+        [0.34, 0.2],
+        [0.56, 0.24],
+        [0.76, 0.15],
+      ] as const)
+        for (const sd of [-1, 1]) {
+          const [bx, by] = P(R * d, 0, 0);
+          const [ex, ey] = P(R * d, sd, R * len);
+          g.beginPath();
+          g.moveTo(bx, by);
+          g.lineTo(ex, ey);
+          g.stroke();
+        }
     }
+    // hexagonal plate
+    g.beginPath();
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * TAU + Math.PI / 6;
+      const x = m + Math.cos(a) * R * 0.16;
+      const y = m + Math.sin(a) * R * 0.16;
+      if (i) g.lineTo(x, y);
+      else g.moveTo(x, y);
+    }
+    g.closePath();
+    g.fillStyle = rgba(color, 0.5);
+    g.fill();
+    g.lineWidth = SPRITE_PX_ * 0.012;
+    g.stroke();
+    const cg = g.createRadialGradient(m, m, 0, m, m, R * 0.12);
+    cg.addColorStop(0, rgba('#ffffff', 0.95));
+    cg.addColorStop(1, rgba(color, 0));
+    g.fillStyle = cg;
+    g.fillRect(m - R * 0.12, m - R * 0.12, R * 0.24, R * 0.24);
+  } else {
+    // twinkling star: bright core with four long, needle-fine rays (tapered, fading) and four
+    // shorter diagonal ones – the way a bright light looks through a lens
+    const gr = g.createRadialGradient(m, m, 0, m, m, m * 0.3);
+    gr.addColorStop(0, rgba('#ffffff', 1));
+    gr.addColorStop(0.18, rgba(mix(color, '#ffffff', 0.5), 0.85));
+    bell(gr, color, 0.5, 0.3, 1, 8);
+    g.fillStyle = gr;
+    g.fillRect(0, 0, SPRITE_PX_, SPRITE_PX_);
+    g.globalCompositeOperation = 'lighter';
+    for (let k = 0; k < 8; k++) {
+      const ang = (k / 8) * TAU;
+      const len = (k % 2 ? 0.42 : 0.98) * m;
+      const wd = (k % 2 ? 0.012 : 0.018) * SPRITE_PX_;
+      const ca = Math.cos(ang);
+      const sa = Math.sin(ang);
+      const lg = g.createLinearGradient(m, m, m + ca * len, m + sa * len);
+      lg.addColorStop(0, rgba('#ffffff', 0.95));
+      lg.addColorStop(0.2, rgba(mix(color, '#ffffff', 0.4), 0.55));
+      lg.addColorStop(0.55, rgba(color, 0.16));
+      lg.addColorStop(1, rgba(color, 0));
+      g.fillStyle = lg;
+      g.beginPath();
+      g.moveTo(m - sa * wd, m + ca * wd);
+      g.quadraticCurveTo(m + ca * len * 0.3 - sa * wd * 0.35, m + sa * len * 0.3 + ca * wd * 0.35, m + ca * len, m + sa * len);
+      g.quadraticCurveTo(m + ca * len * 0.3 + sa * wd * 0.35, m + sa * len * 0.3 - ca * wd * 0.35, m + sa * wd, m - ca * wd);
+      g.closePath();
+      g.fill();
+    }
+    g.globalCompositeOperation = 'source-over';
   }
   sprites.set(key, c);
   return c;
@@ -277,14 +383,134 @@ export function blit(
 ): void {
   if (r <= 0.2 || alpha <= 0.003) return;
   g.globalAlpha = Math.min(1, alpha);
+  const d = r * 2;
+  const px = SPRITE_TIERS.find((p) => p >= d) ?? 512;
+  const img = sprite(kind, color, kind === 'flake' || kind === 'star' ? Math.max(64, px) : px);
   if (rot) {
     g.save();
     g.translate(x, y);
     g.rotate(rot);
-    g.drawImage(sprite(kind, color), -r, -r, r * 2, r * 2);
+    g.drawImage(img, -r, -r, d, d);
     g.restore();
-  } else g.drawImage(sprite(kind, color), x - r, y - r, r * 2, r * 2);
+  } else g.drawImage(img, x - r, y - r, d, d);
   g.globalAlpha = 1;
+}
+
+/**
+ * One point of light the way a camera sees it: a crisp, small core (`r` px) and a faint, wide
+ * bloom around it. Many of them side by side stay separate points – never a washed-out blob.
+ * Draw with 'lighter' compositing.
+ */
+export function light(
+  g: CanvasRenderingContext2D,
+  color: string,
+  x: number,
+  y: number,
+  r: number,
+  alpha = 1,
+  bloom = 1,
+): void {
+  if (alpha <= 0.003 || r <= 0.05) return;
+  if (bloom > 0) blit(g, 'glow', color, x, y, r * 7 * Math.sqrt(bloom), alpha * 0.16 * Math.min(1, bloom));
+  blit(g, 'core', color, x, y, Math.max(1.2, r * 1.9), alpha);
+}
+
+/**
+ * A line of light: the crisp line itself with a soft glow that falls off smoothly (several faint,
+ * ever narrower strokes – no visible band edge). `path` builds the path (beginPath included).
+ */
+export function glowStroke(
+  g: CanvasRenderingContext2D,
+  path: () => void,
+  color: string,
+  hi: string,
+  lw: number,
+  alpha = 1,
+  glow = 1,
+): void {
+  if (alpha <= 0.003) return;
+  g.lineJoin = 'round';
+  g.lineCap = 'round';
+  const op = g.globalCompositeOperation;
+  g.globalCompositeOperation = 'lighter';
+  path();
+  if (glow > 0)
+    for (const f of [7, 5.2, 3.8, 2.7, 1.9]) {
+      g.strokeStyle = rgba(color, 0.035 * alpha * glow);
+      g.lineWidth = lw * f;
+      g.stroke();
+    }
+  g.globalCompositeOperation = op;
+  g.strokeStyle = rgba(color, 0.95 * alpha);
+  g.lineWidth = lw;
+  g.stroke();
+  g.strokeStyle = rgba(hi, 0.6 * alpha);
+  g.lineWidth = Math.max(0.6, lw * 0.35);
+  g.stroke();
+}
+
+/**
+ * A tapered, fading trail behind a moving light: from the head (`w` px wide) it narrows to a
+ * fine point at the tail and fades out, with a soft glow around it. `pts` run from the head
+ * to the tail (at least two points; any curve).
+ */
+export function streak(
+  g: CanvasRenderingContext2D,
+  pts: [number, number][],
+  w: number,
+  color: string,
+  hi: string,
+  alpha = 1,
+): void {
+  if (pts.length < 2 || alpha <= 0.003 || w <= 0) return;
+  const n = pts.length;
+  const [hx, hy] = pts[0]!;
+  const [tx, ty] = pts[n - 1]!;
+  // cumulative length for the taper
+  const acc = [0];
+  for (let i = 1; i < n; i++)
+    acc.push(acc[i - 1]! + Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]));
+  const L = acc[n - 1]! || 1;
+  const band = (width: number, a: number, c0: string, c1: string) => {
+    const left: [number, number][] = [];
+    const right: [number, number][] = [];
+    for (let i = 0; i < n; i++) {
+      const a0 = pts[Math.max(0, i - 1)]!;
+      const a1 = pts[Math.min(n - 1, i + 1)]!;
+      let dx = a1[0] - a0[0];
+      let dy = a1[1] - a0[1];
+      const d = Math.hypot(dx, dy) || 1;
+      dx /= d;
+      dy /= d;
+      const u = acc[i]! / L;
+      // thick near the head, then a long, slender taper
+      const hw = (width / 2) * Math.pow(1 - u, 1.6);
+      left.push([pts[i]![0] - dy * hw, pts[i]![1] + dx * hw]);
+      right.push([pts[i]![0] + dy * hw, pts[i]![1] - dx * hw]);
+    }
+    const gr = g.createLinearGradient(hx, hy, tx, ty);
+    gr.addColorStop(0, rgba(c0, a));
+    gr.addColorStop(0.08, rgba(c1, a * 0.85));
+    gr.addColorStop(0.35, rgba(c1, a * 0.35));
+    gr.addColorStop(0.7, rgba(c1, a * 0.08));
+    gr.addColorStop(1, rgba(c1, 0));
+    g.fillStyle = gr;
+    g.beginPath();
+    // round cap at the head
+    const ang = Math.atan2(pts[0]![1] - pts[1]![1], pts[0]![0] - pts[1]![0]);
+    g.arc(hx, hy, width / 2, ang - Math.PI / 2, ang + Math.PI / 2);
+    for (const [x, y] of right) g.lineTo(x, y);
+    for (let i = left.length - 1; i >= 0; i--) g.lineTo(left[i]![0], left[i]![1]);
+    g.closePath();
+    g.fill();
+  };
+  const op = g.globalCompositeOperation;
+  g.globalCompositeOperation = 'lighter';
+  // the glow: several faint, ever narrower bands add up to a soft falloff without visible edges
+  for (const f of [5.5, 4.4, 3.5, 2.8, 2.2, 1.7]) band(w * f, 0.045 * alpha, color, color);
+  band(w, 0.85 * alpha, hi, color);
+  band(w * 0.38, alpha, '#ffffff', hi);
+  g.globalCompositeOperation = op;
 }
 
 // ---------------------------------------------------------------------------
@@ -442,12 +668,12 @@ function cellFlakes(seed: number, key: number, n: number, cw: number): Flake[] {
       x: rng() * cw,
       y: rng(),
       v: layer === 0 ? 0.18 + rng() * 0.12 : layer === 1 ? 0.32 + rng() * 0.2 : 0.55 + rng() * 0.25,
-      r: layer === 0 ? 0.008 + rng() * 0.008 : layer === 1 ? 0.016 + rng() * 0.014 : 0.05 + rng() * 0.05,
+      r: layer === 0 ? 0.006 + rng() * 0.009 : layer === 1 ? 0.016 + rng() * 0.014 : 0.05 + rng() * 0.05,
       sway: 0.05 + rng() * 0.22,
       sf: 0.25 + rng() * 0.6,
       ph: rng() * TAU,
       layer,
-      crystal: layer === 1 && rng() < 0.22,
+      crystal: layer === 1 && rng() < 0.3,
     };
   });
 }
@@ -469,8 +695,8 @@ export interface SnowOpts {
 }
 
 /**
- * The calm course of the snow over a scene (0..1): nothing at first, the first single flakes after
- * ~15 s, full after ~2 min; then every ~7 min it eases off, stops for a while and starts again.
+ * The calm course of the snow over a scene (0..1): a light flurry at first, full after ~1.5 min;
+ * then every ~7 min it eases off to a few flakes for a while and picks up again.
  */
 /** How much snow has fallen after t seconds (seconds of full snowfall). */
 export function snowFallen(t: number, flow: boolean): number {
@@ -481,12 +707,13 @@ export function snowFallen(t: number, flow: boolean): number {
 }
 
 export function snowFlow(t: number): number {
-  const start = smooth(15, 130, t);
+  // a light flurry from the first seconds on, full after ~1.5 min; the pauses keep a few flakes
+  const start = 0.3 * smooth(0, 6, t) + 0.7 * smooth(10, 90, t);
   const P = 420;
   const k = mod(t - 130, P);
   const rest =
     t < 130 ? 1 : k < 230 ? 1 : k < 300 ? 1 - smooth(230, 300, k) : k < 350 ? 0 : smooth(350, 420, k);
-  return start * (0.03 + 0.97 * rest);
+  return start * (0.22 + 0.78 * rest);
 }
 
 /** Falling snow on walls, settling flakes on the floor, flakes coming down from the ceiling. */
@@ -535,6 +762,9 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
       if (f.layer === 2) {
         // close to the eye: out of focus – or a big crystal / star turning slowly
         if (style === 'soft') blit(g, 'bokeh', o.color, px, py, rad, 0.22 * alpha * fade);
+        else if (f.sf > 0.6)
+          // most near flakes pass out of focus: a large, soft, faint disc in front of the scene
+          blit(g, 'glow', o.color, px, py, rad * 2.2, 0.5 * alpha * fade);
         else
           blit(
             g,
@@ -546,15 +776,17 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
             0.55 * alpha * fade,
             t * 0.25 + f.ph,
           );
-      } else if (f.layer === 1 && style !== 'soft') {
+      } else if (f.layer === 1 && style !== 'soft' && (style === 'star' || f.crystal)) {
         const r = Math.max(3.5, rad * 2.2);
         if (style === 'star') {
           const tw = 0.6 + 0.4 * Math.sin(t * 3 + f.ph * 5);
           blit(g, 'star', o.color, px, py, r * 1.3, 0.9 * tw * alpha * fade, f.ph);
         } else blit(g, 'flake', o.color, px, py, r, 0.9 * alpha * fade, t * 0.4 + f.ph);
-      } else if (f.crystal && rad > 3)
+      } else if (f.layer === 0 && f.crystal && rad > 3)
         blit(g, 'flake', o.color, px, py, rad * 1.6, 0.8 * alpha * fade, t * 0.3 + f.ph);
-      else blit(g, 'dot', o.color, px, py, rad * 1.5, (f.layer ? 0.85 : 0.5) * alpha * fade);
+      else
+        // a small round flake, lit softly – crisp edge, no halo blob
+        blit(g, 'core', o.color, px, py, Math.max(1.4, rad * 1.7), (f.layer ? 0.85 : 0.55) * alpha * fade);
     }
   }
 }
@@ -792,7 +1024,7 @@ function ceilingSnow(
 }
 
 /** Flakes per m² of wall at amount 1 (gentle), and the most there can be. */
-const SNOW_DENSITY = 11;
+const SNOW_DENSITY = 15;
 const MAX_SNOW = 3;
 
 /** The snow options from the common scene params (times what the guests wished for). */

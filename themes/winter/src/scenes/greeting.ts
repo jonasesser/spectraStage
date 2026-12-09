@@ -11,6 +11,7 @@ import {
   clamp01,
   easeOut,
   fitFont,
+  light,
   mod,
   mood,
   rgba,
@@ -66,20 +67,22 @@ export function drawBrandBlock(
   a: number,
   t: number,
   emblem = true,
-): void {
-  if (a <= 0.01) return;
+): { top: number; bottom: number } {
+  if (a <= 0.01) return { top: cy, bottom: cy };
   const step = (k: number) => smooth(k * 0.22, k * 0.22 + 0.35, p) * a;
   g.textAlign = 'center';
   g.textBaseline = 'middle';
   // the logo (or a star) on top
   const lh = unit * 0.2;
   let y = cy - unit * 0.2;
+  let top = y - unit * 0.06;
   const la = step(0);
   if (!emblem) y -= unit * 0.04;
   else if (b.logo) {
     const lw = Math.min(maxW * 0.5, lh * b.logo.aspect);
     const h = lw / b.logo.aspect;
     const sc = 0.92 + 0.08 * easeOut(la);
+    top = y - unit * 0.06 - h / 2;
     blit(g, 'glow', m.main, cx, y - unit * 0.06, lw * 0.9, 0.35 * la);
     g.globalAlpha = la;
     g.drawImage(b.logo.img, cx - (lw * sc) / 2, y - unit * 0.06 - (h * sc) / 2, lw * sc, h * sc);
@@ -87,6 +90,7 @@ export function drawBrandBlock(
     y += unit * 0.07;
   } else {
     drawStar(g, cx, y - unit * 0.04, unit * 0.055, la, m, t);
+    top = y - unit * 0.1;
     y += unit * 0.04;
   }
   // title
@@ -144,74 +148,196 @@ export function drawBrandBlock(
     g.fillStyle = rgba(m.main, 0.85 * fa);
     g.fillText(txt, cx, y);
     (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = '0px';
+    y += fPx * 0.5;
   }
+  return { top, bottom: y };
 }
 
-/** Point on a cubic bezier. */
-function bez(p: [number, number][], u: number): [number, number] {
-  const k = 1 - u;
-  const [a, b, c, d] = p as [[number, number], [number, number], [number, number], [number, number]];
-  return [
-    k * k * k * a[0] + 3 * k * k * u * b[0] + 3 * k * u * u * c[0] + u * u * u * d[0],
-    k * k * k * a[1] + 3 * k * k * u * b[1] + 3 * k * u * u * c[1] + u * u * u * d[1],
-  ];
+let measureCtx: CanvasRenderingContext2D | null = null;
+
+/** Where the brand block would reach (top / bottom px) – measured without drawing anything. */
+export function measureBrandBlock(b: BrandTexts, m: Mood, cy: number, unit: number, maxW: number) {
+  if (!measureCtx) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1;
+    measureCtx = c.getContext('2d')!;
+  }
+  return drawBrandBlock(measureCtx, b, m, -1e5, cy, unit, maxW, 1, 1, 0);
 }
 
 /**
- * A golden frame of four flourishes around the text: they sweep in from both edges of the main
- * wall and meet above and below the middle (a small star where they meet), `p` 0..1 draws them.
+ * The card's golden frame, drawn with the proportions of a fine printed card (never stretched to
+ * the wall): a double line with inward-curved corners, small flourishes in every corner and a
+ * star on the top and bottom line. It is drawn in from the middle of the top line to both sides
+ * (`p` 0..1), a point of light running ahead of it.
  */
-function ribbon(g: CanvasRenderingContext2D, v: View, m: Mood, p: number, a: number, t: number): void {
-  if (p <= 0 || a <= 0) return;
-  const M = v.main;
-  const cx = M.x + M.w / 2;
-  const cy = M.y + M.h * 0.5;
-  const W = Math.min(M.w * 0.5, M.h * 0.8);
-  const H = M.h * 0.36;
-  const curves: [number, number][][] = [];
-  for (const sx of [-1, 1])
-    for (const sy of [-1, 1])
-      curves.push([
-        [cx + sx * M.w * 0.5, cy + sy * H * 0.15],
-        [cx + sx * W * 0.95, cy + sy * H * 1.05],
-        [cx + sx * W * 0.35, cy + sy * H * 0.75],
-        [cx + sx * W * 0.04, cy + sy * H * (0.9 + 0.03 * Math.sin(t * 0.6))],
-      ]);
-  const n = 60;
-  const k = Math.max(1, Math.floor(n * clamp01(p)));
-  for (const [lw, al] of [
-    [0.02, 0.07],
-    [0.008, 0.25],
-    [0.0025, 0.95],
-  ] as const) {
-    g.strokeStyle = rgba(m.main, al * a);
-    g.lineWidth = Math.max(1, v.ppm * lw);
-    g.lineCap = 'round';
-    for (const c of curves) {
-      g.beginPath();
-      for (let i = 0; i <= k; i++) {
-        const [x, y] = bez(c, i / n);
-        if (i) g.lineTo(v.X(x), v.Y(y));
-        else g.moveTo(v.X(x), v.Y(y));
+function frame(
+  g: CanvasRenderingContext2D,
+  m: Mood,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  u: number,
+  p: number,
+  a: number,
+  t: number,
+): void {
+  if (p <= 0 || a <= 0.01) return;
+  const W = x1 - x0;
+  const H = y1 - y0;
+  const cx = (x0 + x1) / 2;
+  const cr = Math.min(W, H) * 0.075;
+  // one half of a frame line: from the top middle round the corners to the bottom middle
+  const half = (inset: number, side: 1 | -1): [number, number][] => {
+    const L = x0 + inset;
+    const R = x1 - inset;
+    const T = y0 + inset;
+    const B = y1 - inset;
+    const r = Math.max(2, cr - inset * 0.6);
+    const ex = side > 0 ? R : L;
+    const pts: [number, number][] = [];
+    const seg = (ax: number, ay: number, bx: number, by: number, n: number) => {
+      for (let i = 1; i <= n; i++) pts.push([ax + ((bx - ax) * i) / n, ay + ((by - ay) * i) / n]);
+    };
+    // inward (concave) quarter circle at a corner, centred on the corner itself
+    const corner = (ccx: number, ccy: number, a0: number, a1: number) => {
+      const n = 28;
+      for (let i = 0; i <= n; i++) {
+        const an = a0 + ((a1 - a0) * i) / n;
+        pts.push([ccx + Math.cos(an) * r, ccy + Math.sin(an) * r]);
       }
+    };
+    pts.push([cx, T]);
+    seg(cx, T, ex - side * r, T, 40);
+    if (side > 0) corner(R, T, Math.PI, Math.PI / 2);
+    else corner(L, T, 0, Math.PI / 2);
+    seg(ex, T + r, ex, B - r, 40);
+    if (side > 0) corner(R, B, -Math.PI / 2, -Math.PI);
+    else corner(L, B, -Math.PI / 2, 0);
+    seg(ex - side * r, B, cx, B, 40);
+    return pts;
+  };
+  const lenOf = (pts: [number, number][]) => {
+    let L = 0;
+    for (let i = 1; i < pts.length; i++) L += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+    return L;
+  };
+  const gold = g.createLinearGradient(x0, y0, x1, y1);
+  gold.addColorStop(0, rgba(m.deep, a));
+  gold.addColorStop(0.3, rgba(m.main, a));
+  gold.addColorStop(0.5, rgba(m.hi, a));
+  gold.addColorStop(0.7, rgba(m.main, a));
+  gold.addColorStop(1, rgba(m.deep, a));
+  const pe = easeOut(clamp01(p));
+  const heads: [number, number][] = [];
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  for (const [inset, lw, al] of [
+    [0, u * 0.0032, 1],
+    [u * 0.022, u * 0.0014, 0.55],
+  ] as const) {
+    for (const side of [1, -1] as const) {
+      const pts = half(inset, side);
+      const L = lenOf(pts);
+      g.setLineDash([L * pe, L * 2]);
+      g.beginPath();
+      pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+      // the line with a soft (gaussian) glow of its own light
+      g.shadowColor = rgba(m.main, 0.55 * a * al);
+      g.shadowBlur = u * 0.012;
+      g.strokeStyle = gold;
+      g.globalAlpha = al;
+      g.lineWidth = lw;
       g.stroke();
+      g.globalAlpha = 1;
+      g.shadowBlur = 0;
+      g.shadowColor = 'transparent';
+      if (inset === 0 && pe < 1) {
+        let acc = 0;
+        for (let i = 1; i < pts.length; i++) {
+          acc += Math.hypot(pts[i]![0] - pts[i - 1]![0], pts[i]![1] - pts[i - 1]![1]);
+          if (acc >= L * pe) {
+            heads.push(pts[i]!);
+            break;
+          }
+        }
+      }
     }
   }
-  for (const c of curves) {
-    const [hx, hy] = bez(c, k / n);
-    if (p < 1) blit(g, 'dot', m.hi, v.X(hx), v.Y(hy), v.ppm * 0.08, a);
+  g.setLineDash([]);
+  g.globalCompositeOperation = 'lighter';
+  for (const [hx, hy] of heads) light(g, m.hi, hx, hy, u * 0.006, a, 1.5);
+  g.globalCompositeOperation = 'source-over';
+  // flourishes in the corners (mirrored), once the line has passed them
+  const fa = a * smooth(0.55, 0.85, p);
+  if (fa > 0.01)
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1]) {
+        g.save();
+        g.translate(sx > 0 ? x1 : x0, sy > 0 ? y1 : y0);
+        g.scale(-sx, -sy);
+        // a pair of curls growing from the corner along both edges, and a small diamond
+        const k = cr;
+        g.strokeStyle = gold;
+        g.globalAlpha = fa;
+        g.lineWidth = u * 0.0015;
+        g.shadowColor = rgba(m.main, 0.5 * fa);
+        g.shadowBlur = u * 0.008;
+        for (const flip of [false, true]) {
+          g.save();
+          if (flip) {
+            g.rotate(Math.PI / 2);
+            g.scale(1, -1);
+          }
+          g.beginPath();
+          g.moveTo(k * 1.25, k * 0.42);
+          g.bezierCurveTo(k * 1.9, k * 0.42, k * 2.5, k * 0.3, k * 2.9, k * 0.62);
+          g.bezierCurveTo(k * 3.15, k * 0.85, k * 2.95, k * 1.12, k * 2.7, k * 1.0);
+          g.bezierCurveTo(k * 2.5, k * 0.9, k * 2.6, k * 0.7, k * 2.78, k * 0.76);
+          g.stroke();
+          // a second, smaller leaf curl
+          g.beginPath();
+          g.moveTo(k * 1.9, k * 0.44);
+          g.bezierCurveTo(k * 2.05, k * 0.75, k * 1.8, k * 0.98, k * 1.6, k * 0.86);
+          g.bezierCurveTo(k * 1.48, k * 0.78, k * 1.58, k * 0.64, k * 1.7, k * 0.7);
+          g.stroke();
+          g.restore();
+        }
+        // a small jewel in the curved-in corner
+        const jx = k * 0.36;
+        const jr = k * 0.13;
+        g.beginPath();
+        g.moveTo(jx, jx - jr);
+        g.lineTo(jx + jr, jx);
+        g.lineTo(jx, jx + jr);
+        g.lineTo(jx - jr, jx);
+        g.closePath();
+        const jg = g.createLinearGradient(jx - jr, jx - jr, jx + jr, jx + jr);
+        jg.addColorStop(0, rgba(m.hi, fa));
+        jg.addColorStop(0.5, rgba(m.main, fa));
+        jg.addColorStop(1, rgba(m.deep, fa));
+        g.fillStyle = jg;
+        g.shadowBlur = 0;
+        g.shadowColor = 'transparent';
+        g.fill();
+        g.globalAlpha = 1;
+        g.restore();
+      }
+  // a star where the frame began (top) and where it closes (bottom)
+  const sa = a * smooth(0.85, 1, p);
+  if (sa > 0.01) {
+    g.globalCompositeOperation = 'lighter';
+    for (const [yy, ph] of [
+      [y0, 0],
+      [y1, 1.7],
+    ] as const) {
+      const tw = 0.75 + 0.25 * Math.sin(t * 1.7 + ph);
+      blit(g, 'star', m.hi, cx, yy, u * 0.05, sa * 0.8 * tw, Math.PI / 4 + t * 0.05);
+      light(g, m.hi, cx, yy, u * 0.005, sa * tw, 1.2);
+    }
+    g.globalCompositeOperation = 'source-over';
   }
-  if (p >= 1)
-    for (const sy of [-1, 1])
-      blit(
-        g,
-        'star',
-        m.hi,
-        v.X(cx),
-        v.Y(cy + sy * H * 0.9),
-        v.ppm * 0.18,
-        a * (0.7 + 0.3 * Math.sin(t * 2 + sy)),
-      );
 }
 
 const LOOP = 34;
@@ -267,21 +393,39 @@ export const greeting: SceneModule = canvasScene('greeting', (g, s, f) => {
   }
   g.globalCompositeOperation = 'source-over';
   if (v.role === 'main') {
-    ribbon(g, v, m, easeOut(clamp01((lt - 0.5) / 4)), fade, t);
     const b = brandOf(s);
-    const unit = Math.min(v.main.h, v.main.w * 0.8) * v.ppm;
-    drawBrandBlock(
-      g,
-      b,
-      m,
-      v.X(cx),
-      v.Y(v.main.y + v.main.h * 0.48),
-      unit,
-      v.main.w * v.ppm * 0.78,
-      clamp01((lt - 2.5) / 6),
-      fade,
-      t,
-    );
+    // the card keeps its proportions on any wall: sized by the wall's height (or its width
+    // on a narrow wall), centred – the text block decides the frame, never the wall's shape
+    const Mh = v.main.h * v.ppm;
+    const Mw = v.main.w * v.ppm;
+    const unit = Math.min(Mh * 0.78, Mw * 0.6);
+    const maxW = unit * 1.3;
+    const X = v.X(cx);
+    const midY = v.Y(v.main.y + v.main.h * 0.5);
+    // centre the block: measure where it reaches, then shift it
+    const ext = measureBrandBlock(b, m, midY, unit, maxW);
+    const cy = midY - (ext.top + ext.bottom) / 2 + midY;
+    const top = ext.top + (cy - midY);
+    const bot = ext.bottom + (cy - midY);
+    const padY = unit * 0.13;
+    const fh = bot - top + padY * 2;
+    const fw = Math.min(Mw * 0.9, Math.max(maxW + unit * 0.3, fh * 1.62));
+    const y0 = top - padY;
+    // a soft dark card behind the text, so it reads as one calm surface
+    const pa = fade * smooth(0.5, 3, lt);
+    if (pa > 0.01) {
+      const vg = g.createRadialGradient(X, midY, 0, X, midY, fw * 0.6);
+      vg.addColorStop(0, rgba(m.bgBottom, 0.55 * pa));
+      vg.addColorStop(0.7, rgba('#000000', 0.35 * pa));
+      vg.addColorStop(1, rgba('#000000', 0));
+      g.fillStyle = vg;
+      g.fillRect(X - fw * 0.6, midY - fw * 0.6, fw * 1.2, fw * 1.2);
+      g.globalCompositeOperation = 'lighter';
+      blit(g, 'glow', m.main, X, (top + bot) / 2, unit * 0.55, 0.06 * pa);
+      g.globalCompositeOperation = 'source-over';
+    }
+    frame(g, m, X - fw / 2, y0, X + fw / 2, y0 + fh, unit, clamp01((lt - 0.5) / 4.5), fade, t);
+    drawBrandBlock(g, b, m, X, cy, unit, maxW, clamp01((lt - 2.5) / 6), fade, t);
   }
   snow(g, s, v, t, { ...snowOf(s, m, 0.45), near: false });
 });

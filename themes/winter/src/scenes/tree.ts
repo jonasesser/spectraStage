@@ -10,6 +10,9 @@ import {
   blit,
   clamp01,
   easeInOut,
+  light,
+  mix,
+  streak,
   mod,
   mood,
   num,
@@ -58,15 +61,47 @@ export function drawStar(
   t: number,
 ): void {
   if (a <= 0.01) return;
-  blit(g, 'glow', m.main, x, y, r * 4, 0.6 * a);
-  blit(g, 'star', m.hi, x, y, r * 3.2, a * (0.7 + 0.3 * Math.sin(t * 2.3)), t * 0.15);
+  const op = g.globalCompositeOperation;
+  g.globalCompositeOperation = 'lighter';
+  // wide soft halo, then fine rays (the sprite is drawn from a sprite at least as large: crisp)
+  blit(g, 'glow', m.main, x, y, r * 5, 0.32 * a);
+  blit(g, 'star', m.hi, x, y, r * 2.8, 0.7 * a * (0.75 + 0.25 * Math.sin(t * 2.3)), t * 0.12);
+  g.globalCompositeOperation = op;
+  // the star itself: a faceted golden body (light from the upper left) with a fine bright rim
   starShape(g, x, y, r, 0);
-  g.fillStyle = rgba(m.main, 0.35 * a);
+  const body = g.createRadialGradient(x - r * 0.25, y - r * 0.3, 0, x, y, r * 1.05);
+  body.addColorStop(0, rgba('#ffffff', 0.95 * a));
+  body.addColorStop(0.25, rgba(m.hi, 0.9 * a));
+  body.addColorStop(0.6, rgba(m.main, 0.75 * a));
+  body.addColorStop(1, rgba(m.deep, 0.7 * a));
+  g.fillStyle = body;
   g.fill();
-  g.strokeStyle = rgba(m.hi, a);
-  g.lineWidth = Math.max(1.5, r * 0.08);
+  // facets: a line from every tip to the centre, light on one side, shade on the other
+  g.save();
+  g.clip();
+  for (let k = 0; k < 5; k++) {
+    const a0 = -Math.PI / 2 + (k / 5) * TAU;
+    for (const sd of [-1, 1]) {
+      const a1 = a0 + (sd * TAU) / 10;
+      g.beginPath();
+      g.moveTo(x, y);
+      g.lineTo(x + Math.cos(a0) * r, y + Math.sin(a0) * r);
+      g.lineTo(x + Math.cos(a1) * r * 0.42, y + Math.sin(a1) * r * 0.42);
+      g.closePath();
+      const lit = Math.cos(a0 + sd * 0.6 + 2.2);
+      g.fillStyle = lit > 0 ? rgba('#ffffff', 0.18 * lit * a) : rgba(m.deep, -0.35 * lit * a);
+      g.fill();
+    }
+  }
+  g.restore();
+  starShape(g, x, y, r, 0);
+  g.strokeStyle = rgba(mix(m.hi, '#ffffff', 0.4), a);
+  g.lineWidth = Math.max(1, r * 0.035);
   g.lineJoin = 'round';
   g.stroke();
+  g.globalCompositeOperation = 'lighter';
+  light(g, m.hi, x, y, r * 0.12, a * (0.8 + 0.2 * Math.sin(t * 3.1)), 2);
+  g.globalCompositeOperation = op;
 }
 
 export const lightTree: SceneModule = canvasScene('lightTree', (g, s, f) => {
@@ -84,11 +119,42 @@ export const lightTree: SceneModule = canvasScene('lightTree', (g, s, f) => {
   const cyc = Math.floor(t / CYCLE);
   const ct = t - cyc * CYCLE;
   const T = treeFrame(v);
-  const N = Math.round(460 * num(s, 'density', 1) * (0.5 + 0.5 * s.quality));
+  const N = Math.round(620 * num(s, 'density', 1) * (0.5 + 0.5 * s.quality));
   const spin = t * 0.22;
   const turns = 7;
   const lw = v.ppm;
   g.globalCompositeOperation = 'lighter';
+  // a faint glow inside the tree once it has formed (depth, not brightness)
+  const formed = smooth(8, 14, ct) * (1 - smooth(34, 40, ct));
+  for (const xx of v.xs(T.cx, T.half * 2))
+    if (formed > 0.01) {
+      blit(g, 'glow', m.deep, v.X(xx), v.Y(T.top + T.H * 0.62), T.half * lw * 1.5, 0.22 * formed);
+      blit(g, 'glow', m.main, v.X(xx), v.Y(T.top + T.H * 0.7), T.half * lw * 0.8, 0.1 * formed);
+    }
+  // the fine garland wire the lights sit on (only its front half catches the light)
+  if (formed > 0.01)
+    for (const xx of v.xs(T.cx, T.half * 2)) {
+      const steps = 900;
+      g.lineWidth = Math.max(1, lw * 0.0025);
+      for (let j = 0; j < steps; j++) {
+        const u0 = j / steps;
+        const u1 = (j + 1) / steps;
+        const a0 = u0 * turns * TAU + spin;
+        const dz = Math.cos(a0);
+        if (dz < -0.2) continue;
+        const pt = (u: number) => {
+          const an = u * turns * TAU + spin;
+          return [v.X(xx + Math.sin(an) * T.half * u), v.Y(T.top + u * T.H)] as const;
+        };
+        const [x0, y0] = pt(Math.sqrt(u0));
+        const [x1, y1] = pt(Math.sqrt(u1));
+        g.strokeStyle = rgba(m.main, 0.1 * formed * (dz + 0.2));
+        g.beginPath();
+        g.moveTo(x0, y0);
+        g.lineTo(x1, y1);
+        g.stroke();
+      }
+    }
   for (let i = 0; i < N; i++) {
     const h = (k: number) => hash01(v.seed * 7 + i * 7919 + k * 104729 + cyc * 15485863);
     const hs = (k: number) => hash01(v.seed * 7 + i * 7919 + k * 104729);
@@ -126,20 +192,23 @@ export const lightTree: SceneModule = canvasScene('lightTree', (g, s, f) => {
     if (p.y < v.r.y - 0.5 || p.y > v.r.y + v.r.h + 0.5) continue;
     const col = m.lights[i % m.lights.length]!;
     const tw = p.fly >= 1 ? 0.65 + 0.35 * Math.sin(t * (1.5 + hs(9) * 2.5) + i) : 1;
-    const r = lw * (p.fly >= 1 ? 0.028 + 0.02 * (depth + 1) : 0.035);
+    // crisp small points: nearer ones (front of the cone) a little larger and brighter,
+    // the back ones smaller and warmer – depth without blur
+    const front = (depth + 1) / 2;
+    const r = lw * (p.fly >= 1 ? 0.0055 + 0.0075 * front : 0.009);
+    const c2 = p.fly >= 1 && front < 0.4 ? mix(col, m.deep, 0.35) : col;
     const moving = p.fly > 0.02 && p.fly < 0.98;
-    const q = moving ? at(ct - 0.15) : null;
     for (const xx of v.xs(p.x, 0.6)) {
-      if (q) {
-        // a short trail while flying
-        g.strokeStyle = rgba(col, 0.35 * a);
-        g.lineWidth = r * 1.2;
-        g.beginPath();
-        g.moveTo(v.X(xx + q.x - p.x), v.Y(q.y));
-        g.lineTo(v.X(xx), v.Y(p.y));
-        g.stroke();
+      if (moving) {
+        // a tapered, fading trail along the actual flight path
+        const pts: [number, number][] = [];
+        for (let j = 0; j <= 8; j++) {
+          const q = at(ct - j * 0.03);
+          pts.push([v.X(xx + q.x - p.x), v.Y(q.y)]);
+        }
+        streak(g, pts, r * 1.6, col, m.hi, 0.7 * a);
       }
-      blit(g, 'dot', col, v.X(xx), v.Y(p.y), r * 2.4, a * tw);
+      light(g, c2, v.X(xx), v.Y(p.y), r, a * tw, p.fly >= 1 ? 0.35 + 0.5 * front : 0.8);
     }
   }
   g.globalCompositeOperation = 'source-over';

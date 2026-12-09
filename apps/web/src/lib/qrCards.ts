@@ -6,14 +6,18 @@
  */
 import QRCode from 'qrcode';
 
-/** Colours of the code's dots (the card background is chosen separately). */
+/** Colours of the code's dots; the card and the code's field are chosen separately. */
 export type QrStyleId = 'logo' | 'verlauf' | 'blau' | 'gold' | 'klassisch';
 export type CardBg = 'dark' | 'light';
+/** The field directly behind the code (also its quiet zone). */
+export type FieldBg = 'light' | 'dark';
 
 export interface QrStyle {
   /** card background */
-  card: 'dark' | 'light';
-  /** background of the panel behind the code (also the quiet zone) */
+  card: CardBg;
+  /** the field behind the code */
+  field: FieldBg;
+  /** its colour */
   panel: string;
   /** round dots or classic squares */
   modern: boolean;
@@ -24,61 +28,81 @@ export interface QrStyle {
   holeBg?: string;
 }
 
-const NAVY_TO_GOLD = ['#071a3a', '#16386f', '#7a5a22', '#9c7130'];
+interface Inks {
+  dots: string[];
+  eye: string[];
+  eyeIn: string[];
+}
 
-export const QR_STYLES: Record<Exclude<QrStyleId, 'logo'>, QrStyle> = {
+/** Dot colours per field: dark inks on the light field, bright inks on the night-blue field. */
+const INKS: Record<Exclude<QrStyleId, 'logo'>, Record<FieldBg, Inks>> = {
   verlauf: {
-    card: 'dark',
-    panel: '#fffdf7',
-    modern: true,
-    dots: NAVY_TO_GOLD,
-    eye: ['#0a1d3d', '#8a6224'],
-    eyeIn: ['#0a1d3d', '#9c7130'],
+    light: {
+      dots: ['#071a3a', '#16386f', '#7a5a22', '#9c7130'],
+      eye: ['#0a1d3d', '#8a6224'],
+      eyeIn: ['#0a1d3d', '#9c7130'],
+    },
+    dark: {
+      dots: ['#cfe0ff', '#a9c4f0', '#f0cf8c', '#e9c37a'],
+      eye: ['#e3ecff', '#e9c37a'],
+      eyeIn: ['#cfe0ff', '#f0cf8c'],
+    },
   },
   blau: {
-    card: 'dark',
-    panel: '#fffdf7',
-    modern: true,
-    dots: ['#06142e', '#123a7a', '#2457a8'],
-    eye: ['#a77a32', '#8a6224'],
-    eyeIn: ['#0a1d3d', '#123a7a'],
+    light: {
+      dots: ['#06142e', '#123a7a', '#2457a8'],
+      eye: ['#a77a32', '#8a6224'],
+      eyeIn: ['#0a1d3d', '#123a7a'],
+    },
+    dark: {
+      dots: ['#ffffff', '#cfe0ff', '#9fc4ff'],
+      eye: ['#e9c37a', '#d6a85a'],
+      eyeIn: ['#ffffff', '#cfe0ff'],
+    },
   },
   gold: {
-    card: 'dark',
-    panel: '#081630',
-    modern: true,
-    dots: ['#fff1d2', '#f0cf8c', '#d6a85a'],
-    eye: ['#fff1d2', '#d6a85a'],
-    eyeIn: ['#fff1d2', '#e9c37a'],
+    light: {
+      dots: ['#5c3f12', '#8a6224', '#a77a32'],
+      eye: ['#0a1d3d', '#16386f'],
+      eyeIn: ['#5c3f12', '#8a6224'],
+    },
+    dark: {
+      dots: ['#fff1d2', '#f0cf8c', '#d6a85a'],
+      eye: ['#fff1d2', '#d6a85a'],
+      eyeIn: ['#fff1d2', '#e9c37a'],
+    },
   },
   klassisch: {
-    card: 'dark',
-    panel: '#fffdf7',
-    modern: false,
-    dots: ['#06101f'],
-    eye: ['#06101f'],
-    eyeIn: ['#06101f'],
+    light: { dots: ['#06101f'], eye: ['#06101f'], eyeIn: ['#06101f'] },
+    dark: { dots: ['#fff1d2'], eye: ['#fff1d2'], eyeIn: ['#fff1d2'] },
   },
 };
 
+const PANEL: Record<FieldBg, Record<CardBg, string>> = {
+  light: { dark: '#fffdf7', light: '#ffffff' },
+  dark: { dark: '#081630', light: '#0a1d3d' },
+};
+
 /**
- * The style for dot colours + card background; 'logo' builds its gradient from the logo's colours.
- * The code always sits on its own panel (light, or night blue for gold dots), so every colour
- * combination keeps its contrast on either card.
+ * Dot colours, card and field combine freely. 'logo' builds its gradient from the logo's raw
+ * colours, darkened for the light field or brightened for the dark one so phones still read it.
  */
-export function styleFor(id: QrStyleId, logoColors: string[] | null, card: CardBg = 'dark'): QrStyle {
-  if (id !== 'logo') return { ...(QR_STYLES[id] ?? QR_STYLES.verlauf), card };
-  const c = logoColors && logoColors.length ? logoColors : NAVY_TO_GOLD;
+export function styleFor(
+  id: QrStyleId,
+  logoColors: string[] | null,
+  card: CardBg = 'dark',
+  field: FieldBg = 'light',
+): QrStyle {
+  const panel = PANEL[field][card];
+  if (id !== 'logo') {
+    const ink = (INKS[id] ?? INKS.verlauf)[field];
+    return { card, field, panel, modern: id !== 'klassisch', ...ink };
+  }
+  if (!logoColors || !logoColors.length) return { card, field, panel, modern: true, ...INKS.verlauf[field] };
+  const c = logoColors.map((h) => (field === 'light' ? darkInk(h) : brightInk(h)));
   const a = c[0]!,
     b = c[c.length - 1]!;
-  return {
-    card,
-    panel: card === 'dark' ? '#fffdf7' : '#ffffff',
-    modern: true,
-    dots: c,
-    eye: [a, b],
-    eyeIn: [a, b],
-  };
+  return { card, field, panel, modern: true, dots: c, eye: [a, b], eyeIn: [a, b] };
 }
 
 const HOLE = 9; // modules kept free in the middle (~7 % of a version-4 code; level H restores 30 %)
@@ -170,15 +194,32 @@ const hex = (r: number, g: number, b: number) =>
     .join('')}`;
 
 /** Darkens a colour until it has at least 4.5:1 contrast on white (so a phone still reads it). */
-function scannable([r, g, b]: [number, number, number]): string {
+const rgb = (h: string): [number, number, number] => [
+  parseInt(h.slice(1, 3), 16),
+  parseInt(h.slice(3, 5), 16),
+  parseInt(h.slice(5, 7), 16),
+];
+
+/** Darkens a colour until it has at least ~4.5:1 contrast on white. */
+export function darkInk(h: string): string {
+  const [r, g, b] = rgb(h);
   let k = 1;
   while (lum(r * k, g * k, b * k) > 0.18 && k > 0.05) k -= 0.04;
   return hex(r * k, g * k, b * k);
 }
 
+/** Lightens a colour (towards white, keeping its hue) until it has ~5:1 contrast on night blue. */
+export function brightInk(h: string): string {
+  const [r, g, b] = rgb(h);
+  let t = 0;
+  const mix = (v: number) => v + (255 - v) * t;
+  while (lum(mix(r), mix(g), mix(b)) < 0.3 && t < 1) t += 0.03;
+  return hex(mix(r), mix(g), mix(b));
+}
+
 /**
  * The logo's main colours (up to 3, most frequent first, white / grey / transparent ignored),
- * darkened where needed so dots in these colours still scan on white.
+ * as they are (styleFor adapts them to the field).
  */
 export async function logoColors(dataUrl: string): Promise<string[]> {
   const img = new Image();
@@ -216,7 +257,52 @@ export async function logoColors(dataUrl: string): Promise<string[]> {
     picked.push(c);
     if (picked.length === 3) break;
   }
-  return picked.map(scannable);
+  return picked.map(([r, g, b]) => hex(r, g, b));
+}
+
+/**
+ * The logo cut to its visible part (transparent / white borders removed), as a PNG data URL, with
+ * its aspect; null if the picture is empty.
+ */
+export async function trimLogo(dataUrl: string): Promise<{ url: string; aspect: number } | null> {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const W = img.naturalWidth || 1,
+    H = img.naturalHeight || 1;
+  const sc = Math.min(1, 1024 / Math.max(W, H));
+  const w = Math.max(1, Math.round(W * sc)),
+    h = Math.max(1, Math.round(H * sc));
+  const cv = document.createElement('canvas');
+  cv.width = w;
+  cv.height = h;
+  const g = cv.getContext('2d', { willReadFrequently: true })!;
+  g.drawImage(img, 0, 0, w, h);
+  const px = g.getImageData(0, 0, w, h).data;
+  let x0 = w,
+    y0 = h,
+    x1 = -1,
+    y1 = -1;
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (px[i + 3]! < 24) continue;
+      if (px[i]! > 245 && px[i + 1]! > 245 && px[i + 2]! > 245 && px[i + 3]! > 250 && (x === 0 || y === 0))
+        continue;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+  if (x1 < 0) return null;
+  const cw = x1 - x0 + 1,
+    ch = y1 - y0 + 1;
+  if (cw < 4 || ch < 4) return null;
+  const out = document.createElement('canvas');
+  out.width = cw;
+  out.height = ch;
+  out.getContext('2d')!.drawImage(cv, x0, y0, cw, ch, 0, 0, cw, ch);
+  return { url: out.toDataURL('image/png'), aspect: cw / ch };
 }
 
 // ---- the A4 sheet ----
@@ -280,7 +366,7 @@ export function cardHtml(url: string, st: QrStyle, logo: string | null, t: CardT
 <svg class="ssq-deco" viewBox="0 0 ${CW} ${CH}">${stars}${corners}</svg>
 <div class="ssq-head">${esc(t.head)}</div>
 <div class="ssq-rule"><span></span><svg viewBox="-2 -2 4 4">${star(0, 0, 1.6, gold)}</svg><span></span></div>
-<div class="ssq-panel ${st.modern ? 'ssq-modern' : ''}" style="background:${st.panel}">${qrCodeSvg(url, st, logo)}</div>
+<div class="ssq-panel ${st.modern ? 'ssq-modern' : ''} ssq-field-${st.field}" style="background:${st.panel}">${qrCodeSvg(url, st, logo)}</div>
 <div class="ssq-steps">${esc(t.steps)}</div>
 <div class="ssq-url">${esc(label)}</div>
 </div>`;
@@ -301,6 +387,7 @@ export const SHEET_CSS = `
 .ssq-rule svg{width:2.1mm;height:2.1mm}
 .ssq-panel{position:relative;width:${23 + 2 * (23 / 29) * 4}mm;height:${23 + 2 * (23 / 29) * 4}mm;padding:${(23 / 29) * 4}mm;border-radius:1.6mm}
 .ssq-panel.ssq-modern{width:${25 + 2 * (25 / 33) * 3.2}mm;height:${25 + 2 * (25 / 33) * 3.2}mm;padding:${(25 / 33) * 3.2}mm;border-radius:2.2mm}
+.ssq-panel.ssq-field-dark{box-shadow:0 0 0 0.3mm #e9c37a,0 0 0 0.65mm #0a1d3d,0 0 0 0.8mm rgba(233,195,122,0.55)!important}
 .ssq-card.ssq-dark .ssq-panel{box-shadow:0 0 0 0.3mm #e9c37a,0 0 0 0.65mm #0a1d3d,0 0 0 0.8mm rgba(233,195,122,0.55)}
 .ssq-card.ssq-light .ssq-panel{box-shadow:0 0 0 0.3mm #a77a32}
 .ssq-panel>svg{display:block;width:100%;height:100%}
