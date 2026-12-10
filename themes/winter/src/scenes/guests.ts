@@ -10,11 +10,16 @@ import { drawGreetingCard } from '../card.ts';
 import { use } from '../images.ts';
 import CARD_ROUNDED from '../../assets/card/card_rounded.webp';
 import CARD_SQUARE from '../../assets/card/card_square.webp';
+import CARD_ROUNDED_NAVY from '../../assets/card/card_rounded_navy.webp';
+import CARD_SQUARE_NAVY from '../../assets/card/card_square_navy.webp';
 
-/** Card pictures for the greetings (look "images"), taken in turn by greeting. */
-const CARDS = [CARD_ROUNDED, CARD_SQUARE];
+/**
+ * Card pictures for the greetings (look "images"), taken in turn by greeting: a see-through gold
+ * frame (default) or the blue card (Live → Look → Gäste-Grüße).
+ */
+const CARDS = { frame: [CARD_ROUNDED, CARD_SQUARE], navy: [CARD_ROUNDED_NAVY, CARD_SQUARE_NAVY] } as const;
 import { drawGuestFx, GUEST_FX, THEME_FX, type GuestFx } from '../fx.ts';
-import { background, mood, snow, snowOf, speedOf, stars, view, type Mood } from '../kit.ts';
+import { background, mood, snow, snowOf, speedOf, stars, str, view, type Mood } from '../kit.ts';
 import { bokehLayer } from './landscape.ts';
 import { ceilingPart, floorPart } from './parts.ts';
 
@@ -41,9 +46,22 @@ function card(
   dur: number,
 ): void {
   const p = it.photo ? (s.greetings?.photo(it.id) ?? null) : null;
-  const img = use(CARDS[Math.floor(idHash(it.id, 5) * CARDS.length)]!);
+  // greetings with a photo stay free (the people / the framed photo, no card behind them)
+  const style = str(s, 'cards', 'frame');
+  const set = style === 'navy' ? CARDS.navy : style === 'none' ? null : CARDS.frame;
+  const img = it.photo || !set ? null : use(set[Math.floor(idHash(it.id, 5) * set.length)]!);
   const bg = img ? { img, aspect: img.naturalWidth / img.naturalHeight } : null;
+  g.save();
+  if (bg) {
+    // a card lies a little turned, each one its own way, and floats gently
+    const cx = box.x + box.w / 2;
+    const cy = box.y + box.h / 2;
+    g.translate(cx, cy);
+    g.rotate((idHash(it.id, 6) - 0.5) * 0.07 + Math.sin(t * 0.4 + idHash(it.id, 7) * 6) * 0.004);
+    g.translate(-cx, -cy);
+  }
   drawGreetingCard(g, box, it, p, { main: m.main, hi: m.hi, deep: m.deep }, t, dur, bg);
+  g.restore();
 }
 
 /** Dark, soft backing so a greeting reads well over a bright scene. */
@@ -223,8 +241,15 @@ export const greetingWall: SceneModule = canvasScene('greetingWall', (g, s, f) =
     playFx(g, s, { g: it, t: lt, dur }, m);
     return;
   }
+  // each greeting at a spot of its own (a card a bit smaller, so it has room to move),
+  // floating gently – never twice in the same place in a row
   const u = Math.min(s.w, s.h);
-  const bw = Math.min(s.w * 0.86, u * 1.1);
-  const bh = Math.min(s.h * 0.86, u * 0.95);
-  card(g, s, { x: (s.w - bw) / 2, y: (s.h - bh) / 2, w: bw, h: bh }, it, m, lt, dur);
+  const big = it.photo ? 1 : 0.86;
+  const bw = Math.min(s.w * 0.86, u * 1.1) * big;
+  const bh = Math.min(s.h * 0.86, u * 0.95) * big;
+  const key = `${it.id}:${slotT}`;
+  const dx = (idHash(key, 20 + off) - 0.5) * (s.w - bw) * 0.8;
+  const dy = (idHash(key, 30 + off) - 0.5) * (s.h - bh) * 0.7;
+  const fl = Math.sin(lt * 0.5 + idHash(it.id, 40) * 6) * u * 0.008;
+  card(g, s, { x: (s.w - bw) / 2 + dx, y: (s.h - bh) / 2 + dy + fl, w: bw, h: bh }, it, m, lt, dur);
 });

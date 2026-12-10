@@ -876,6 +876,9 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
     case 'session.setLook':
       state.look = cmd.look;
       return res(cmd.look === 'drawn' ? 'look: drawn' : 'look: images');
+    case 'session.setCards':
+      state.cards = cmd.cards;
+      return res(`greeting cards: ${cmd.cards}`);
     case 'session.setSchedule': {
       for (const e of cmd.schedule.entries) {
         if (e.themeId && e.presetId) {

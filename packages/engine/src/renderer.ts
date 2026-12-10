@@ -2067,7 +2067,13 @@ export class StageRenderer {
     const primary = this.soundPrimaryFor(output, outputs, centroid, s.id);
 
     // the show-wide look switch (Live): "drawn" makes every scene draw its drawn version
-    const lookOf = (p: ParamValues): ParamValues => (state.look === 'drawn' ? { ...p, look: 'drawn' } : p);
+    const lookOf = (p: ParamValues): ParamValues => {
+      if (state.look !== 'drawn' && !state.cards) return p;
+      const q: ParamValues = { ...p };
+      if (state.look === 'drawn') q.look = 'drawn';
+      if (state.cards) q.cards = state.cards;
+      return q;
+    };
     // Scene selection (deterministic from playback + clock)
     const active = activeSceneFor(s, state.playlists, now);
     // embedded videos are laid over the picture by the display: note where they play

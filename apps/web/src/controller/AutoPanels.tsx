@@ -33,6 +33,25 @@ export function LookPanel({ state, L }: { state: SessionState; L: Tr }) {
           </button>
         ))}
       </div>
+      <div className="muted small" style={{ fontWeight: 600 }}>{L('Guest greetings', 'Gäste-Grüße')}</div>
+      <div className="row" role="group" aria-label={L('Guest greetings', 'Gäste-Grüße')}>
+        {(
+          [
+            ['frame', L('Gold frame', 'Goldrahmen')],
+            ['none', L('No card', 'Ohne Karte')],
+            ['navy', L('Blue card', 'Blaue Karte')],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            className={`chip${(state.cards ?? 'frame') === k ? ' on' : ''}`}
+            aria-pressed={(state.cards ?? 'frame') === k}
+            onClick={() => store.send({ t: 'session.setCards', cards: k })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
       <p className="muted small" style={{ margin: 0 }}>
         {L(
           'For the whole show at once. Images: photo layers where there are pictures, drawn where a picture is missing. Drawn: every scene and effect in its drawn version.',
