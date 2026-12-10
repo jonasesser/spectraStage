@@ -19,6 +19,12 @@ export interface CardGreeting {
   lang?: 'de' | 'en';
 }
 
+/** A card picture the greeting is written on (look "images"), kept in its aspect. */
+export interface CardBackground {
+  img: CanvasImageSource;
+  aspect: number;
+}
+
 export interface CardPhoto {
   img: CanvasImageSource;
   aspect: number;
@@ -76,19 +82,43 @@ export function drawGreetingCard(
   c: CardColors,
   t: number,
   dur: number,
+  bg: CardBackground | null = null,
 ): void {
   const inA = easeOut(t / 0.9);
   const outA = Number.isFinite(dur) ? clamp01((dur - t) / 0.8) : 1;
   const a = inA * outA;
   if (a <= 0.005) return;
   const cx = box.x + box.w / 2;
-  const unit = Math.min(box.w, box.h);
-  const rise = (1 - outA) * unit * 0.04;
+  const unit0 = Math.min(box.w, box.h);
+  const rise = (1 - outA) * unit0 * 0.04;
   g.save();
   g.translate(cx, box.y + box.h / 2 - rise);
   const sc = 0.9 + 0.1 * inA;
   g.scale(sc, sc);
   g.translate(-cx, -(box.y + box.h / 2));
+  if (bg) {
+    // the card itself, as big as fits (never stretched); the greeting goes inside its border
+    let cw = box.w;
+    let ch = cw / bg.aspect;
+    if (ch > box.h) {
+      ch = box.h;
+      cw = ch * bg.aspect;
+    }
+    const x0 = cx - cw / 2;
+    const y0 = box.y + (box.h - ch) / 2;
+    g.globalAlpha = a;
+    soft(g, cx, y0 + ch / 2, Math.max(cw, ch) * 0.62, c.main, 0.12);
+    g.shadowColor = 'rgba(0,0,0,0.6)';
+    g.shadowBlur = Math.min(cw, ch) * 0.05;
+    g.shadowOffsetY = Math.min(cw, ch) * 0.015;
+    g.drawImage(bg.img, x0, y0, cw, ch);
+    g.shadowColor = 'transparent';
+    g.shadowBlur = 0;
+    g.shadowOffsetY = 0;
+    g.globalAlpha = 1;
+    box = { x: x0 + cw * 0.1, y: y0 + ch * 0.12, w: cw * 0.8, h: ch * 0.76 };
+  }
+  const unit = bg ? Math.min(box.w, box.h) * 1.15 : Math.min(box.w, box.h);
   const text = item.text.trim();
   const hasText = text.length > 0;
   const photoH = photo ? box.h * (hasText ? 0.6 : 0.82) : 0;
@@ -131,10 +161,12 @@ export function drawGreetingCard(
   g.textAlign = 'center';
   g.textBaseline = 'top';
   const maxW = box.w * 0.88;
+  // on a card without a photo the greeting sits in the middle of the card
+  if (bg && !photo) y = box.y;
   const room = box.y + box.h - y - unit * 0.08;
   if (hasText) {
     // the biggest font with which the text fits (at most 5 lines)
-    let px = unit * (photo ? 0.07 : 0.1);
+    let px = unit * (photo ? 0.07 : bg ? 0.125 : 0.1);
     let lines: string[] = [];
     for (let i = 0; i < 12; i++) {
       g.font = `italic 500 ${px}px ${SERIF}`;
@@ -143,6 +175,10 @@ export function drawGreetingCard(
       px *= 0.88;
     }
     lines = lines.slice(0, 5);
+    if (bg && !photo) {
+      const nameH = item.name.trim() ? unit * 0.06 : 0;
+      y = box.y + (box.h - (lines.length * px * 1.18 + unit * 0.015 + nameH)) / 2;
+    }
     g.fillStyle = rgba(c.main, 0.2 * a);
     for (const [i, l] of lines.entries()) g.fillText(l, cx, y + i * px * 1.18 + px * 0.04);
     g.fillStyle = rgba(c.hi, a);
@@ -151,7 +187,8 @@ export function drawGreetingCard(
   }
   const name = item.name.trim();
   if (name) {
-    const npx = unit * 0.035;
+    const npx = unit * (bg ? 0.04 : 0.035);
+    if (bg && !photo && !hasText) y = box.y + box.h / 2 - npx;
     g.font = `600 ${npx}px ${SANS}`;
     (g as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing =
       `${(npx * 0.18).toFixed(1)}px`;

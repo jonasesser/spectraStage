@@ -105,6 +105,11 @@ export interface SceneBrand {
   footer(): string;
   /** The logo once loaded (null: none / still loading) and its aspect (w / h). */
   logo(): { img: CanvasImageSource; aspect: number } | null;
+  /**
+   * Company pictures from the show package that scenes may show now and then as a highlight
+   * (e.g. a bauble with the logo) – only the loaded ones.
+   */
+  ornaments?(): { img: CanvasImageSource; aspect: number }[];
 }
 
 export interface SceneVideos {

@@ -47,6 +47,7 @@ import {
   type ActiveScene,
   type ActorCue,
   type Output,
+  type ParamValues,
   type Profile,
   type RoomObject,
   type Route,
@@ -808,6 +809,15 @@ export class StageRenderer {
       const b = this.state?.brand;
       const img = b?.logoId ? (this.logoImage?.(b.logoId) ?? null) : null;
       return img ? { img, aspect: b?.logoAspect ?? 1 } : null;
+    },
+    ornaments: () => {
+      const out: { img: CanvasImageSource; aspect: number }[] = [];
+      for (const l of this.state?.brand?.logos ?? []) {
+        if (l.kind !== 'ornament') continue;
+        const img = this.logoImage?.(l.id) ?? null;
+        if (img) out.push({ img, aspect: l.aspect });
+      }
+      return out;
     },
   };
   private embedsNow: EmbedSlot[] = [];
@@ -2056,6 +2066,8 @@ export class StageRenderer {
     const centroid = polygonCentroid(s.polygon);
     const primary = this.soundPrimaryFor(output, outputs, centroid, s.id);
 
+    // the show-wide look switch (Live): "drawn" makes every scene draw its drawn version
+    const lookOf = (p: ParamValues): ParamValues => (state.look === 'drawn' ? { ...p, look: 'drawn' } : p);
     // Scene selection (deterministic from playback + clock)
     const active = activeSceneFor(s, state.playlists, now);
     // embedded videos are laid over the picture by the display: note where they play
@@ -2134,7 +2146,7 @@ export class StageRenderer {
           height: sh,
           ppm: sw / Math.max(1e-3, (self0?.rect.w ?? b.w) * prop.fx) || layer.ppm,
           seed: active.seed,
-          params: active.scene.params,
+          params: lookOf(active.scene.params),
           kind: s.kind,
           quality: this.quality,
           photos: this.photos,
@@ -2159,14 +2171,14 @@ export class StageRenderer {
           inst,
           rt,
           active,
-          paramsJson: JSON.stringify(active.scene.params),
+          paramsJson: JSON.stringify(lookOf(active.scene.params)),
           stopAmbient,
           worldKey,
         };
       } else if (layer.current && layer.current.key === active.key) {
-        const pj = JSON.stringify(active.scene.params);
+        const pj = JSON.stringify(lookOf(active.scene.params));
         if (pj !== layer.current.paramsJson) {
-          layer.current.inst.setParams(active.scene.params);
+          layer.current.inst.setParams(lookOf(active.scene.params));
           layer.current.paramsJson = pj;
         }
       }
@@ -2189,7 +2201,7 @@ export class StageRenderer {
           height: sh,
           ppm: sw / Math.max(1e-3, (self0?.rect.w ?? b.w) * prop.fx) || layer.ppm,
           seed: ov.seed,
-          params: ov.scene.params,
+          params: lookOf(ov.scene.params),
           kind: s.kind,
           quality: this.quality,
           photos: this.photos,
@@ -2203,7 +2215,7 @@ export class StageRenderer {
           inst,
           rt: makeRT(sw, sh),
           active: ov,
-          paramsJson: JSON.stringify(ov.scene.params),
+          paramsJson: JSON.stringify(lookOf(ov.scene.params)),
           stopAmbient:
             primary && ovMod.ambientSound && this.opts.sound
               ? (ovMod.ambientSound(this.opts.sound, ov.seed) ?? null)

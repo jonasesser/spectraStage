@@ -9,6 +9,7 @@
 import { createRng, type BBox } from '@spectrastage/shared';
 import type { DrawState } from '@spectrastage/engine';
 import { hash01, memo, TAU } from '@spectrastage/engine';
+import { photoFlake } from './flakes.ts';
 
 // ---------------------------------------------------------------------------
 // Params & colours
@@ -541,7 +542,16 @@ export interface View {
   xs(x: number, rad: number): number[];
 }
 
+// The look of the running world scene ("images" or "drawn"): effects and figures follow it.
+let lookImages = true;
+export function looksImages(): boolean {
+  return lookImages;
+}
+
 export function view(s: DrawState): View {
+  // only scenes with the switch set it (overlays without it follow the world scene)
+  const lk = s.params.look;
+  if (typeof lk === 'string') lookImages = lk !== 'drawn';
   const w = s.world;
   const ppm = s.ppm > 0 ? s.ppm : 100;
   const fallback: BBox = { x: 0, y: 0, w: s.w / ppm, h: s.h / ppm };
@@ -679,6 +689,8 @@ function cellFlakes(seed: number, key: number, n: number, cw: number): Flake[] {
 }
 
 export interface SnowOpts {
+  /** Floor: draw the growing snow blanket (off when the floor is already a snow picture). */
+  blanket?: boolean;
   /** 0..2 (1 = gentle steady snowfall). */
   amount: number;
   /** Sideways drift (-1..1). */
@@ -761,11 +773,12 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
       const style = o.style ?? 'crystal';
       if (f.layer === 2) {
         // close to the eye: out of focus – or a big crystal / star turning slowly
-        if (style === 'soft') blit(g, 'bokeh', o.color, px, py, rad, 0.22 * alpha * fade);
+        // a flake right in front of the lens: a large, very soft disc of light (no hard rim)
+        if (style === 'soft') blit(g, 'glow', o.color, px, py, rad * 1.8, 0.3 * alpha * fade);
         else if (f.sf > 0.6)
           // most near flakes pass out of focus: a large, soft, faint disc in front of the scene
           blit(g, 'glow', o.color, px, py, rad * 2.2, 0.5 * alpha * fade);
-        else
+        else if (style === 'star' || !photoFlake(g, f.ph * 7, px, py, rad * 1.5, 0.75 * alpha * fade, t * 0.25 + f.ph))
           blit(
             g,
             style === 'star' ? 'star' : 'flake',
@@ -781,10 +794,12 @@ export function snow(g: CanvasRenderingContext2D, s: DrawState, v: View, t: numb
         if (style === 'star') {
           const tw = 0.6 + 0.4 * Math.sin(t * 3 + f.ph * 5);
           blit(g, 'star', o.color, px, py, r * 1.3, 0.9 * tw * alpha * fade, f.ph);
-        } else blit(g, 'flake', o.color, px, py, r, 0.9 * alpha * fade, t * 0.4 + f.ph);
-      } else if (f.layer === 0 && f.crystal && rad > 3)
-        blit(g, 'flake', o.color, px, py, rad * 1.6, 0.8 * alpha * fade, t * 0.3 + f.ph);
-      else
+        } else if (!photoFlake(g, f.ph * 7, px, py, r * 1.1, 0.9 * alpha * fade, t * 0.4 + f.ph))
+          blit(g, 'flake', o.color, px, py, r, 0.9 * alpha * fade, t * 0.4 + f.ph);
+      } else if (f.layer === 0 && f.crystal && rad > 3) {
+        if (!photoFlake(g, f.ph * 7, px, py, rad * 1.7, 0.8 * alpha * fade, t * 0.3 + f.ph))
+          blit(g, 'flake', o.color, px, py, rad * 1.6, 0.8 * alpha * fade, t * 0.3 + f.ph);
+      } else
         // a small round flake, lit softly – crisp edge, no halo blob
         blit(g, 'core', o.color, px, py, Math.max(1.4, rad * 1.7), (f.layer ? 0.85 : 0.55) * alpha * fade);
     }
@@ -895,7 +910,7 @@ function groundSnow(
   const area = v.r.w * v.r.h;
 
   // the blanket
-  const cover = snowCover(t, o);
+  const cover = o.blanket === false ? 0 : snowCover(t, o);
   if (cover > 0.003) {
     const stages = coverStages(s, v);
     const pos = cover * COVER_STAGES;
@@ -978,7 +993,8 @@ function groundSnow(
     const glint = since < 0.6 ? 1 - since / 0.6 : 0;
     const a = A * (0.6 + 0.35 * h(4)) * (1 - 0.75 * age) * (1 - 0.5 * cover);
     if (a <= 0.02 && glint <= 0) continue;
-    blit(g, kind, o.color, v.X(lx), v.Y(ly), base, a, h(6) * 6);
+    if (kind !== 'flake' || !photoFlake(g, h(8) * 7, v.X(lx), v.Y(ly), base * 1.05, a, h(6) * 6))
+      blit(g, kind, o.color, v.X(lx), v.Y(ly), base, a, h(6) * 6);
     if (glint > 0) blit(g, 'star', '#ffffff', v.X(lx), v.Y(ly), base * 2.2, A * 0.7 * glint);
   }
 }

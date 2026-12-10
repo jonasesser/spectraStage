@@ -7,6 +7,12 @@
 import type { DrawState, SceneGreeting, SceneModule } from '@spectrastage/engine';
 import { canvasScene } from '@spectrastage/engine';
 import { drawGreetingCard } from '../card.ts';
+import { use } from '../images.ts';
+import CARD_ROUNDED from '../../assets/card/card_rounded.webp';
+import CARD_SQUARE from '../../assets/card/card_square.webp';
+
+/** Card pictures for the greetings (look "images"), taken in turn by greeting. */
+const CARDS = [CARD_ROUNDED, CARD_SQUARE];
 import { drawGuestFx, GUEST_FX, THEME_FX, type GuestFx } from '../fx.ts';
 import { background, mood, snow, snowOf, speedOf, stars, view, type Mood } from '../kit.ts';
 import { bokehLayer } from './landscape.ts';
@@ -35,7 +41,9 @@ function card(
   dur: number,
 ): void {
   const p = it.photo ? (s.greetings?.photo(it.id) ?? null) : null;
-  drawGreetingCard(g, box, it, p, { main: m.main, hi: m.hi, deep: m.deep }, t, dur);
+  const img = use(CARDS[Math.floor(idHash(it.id, 5) * CARDS.length)]!);
+  const bg = img ? { img, aspect: img.naturalWidth / img.naturalHeight } : null;
+  drawGreetingCard(g, box, it, p, { main: m.main, hi: m.hi, deep: m.deep }, t, dur, bg);
 }
 
 /** Dark, soft backing so a greeting reads well over a bright scene. */

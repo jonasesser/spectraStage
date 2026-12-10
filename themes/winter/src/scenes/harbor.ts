@@ -22,6 +22,15 @@ import {
   type View,
   type BrandTexts,
 } from '../kit.ts';
+import { object, panorama, use } from '../images.ts';
+import SKY from '../../assets/harbor/harbor_sky.webp';
+import MOON from '../../assets/landscape/moon_crescent.webp';
+import SKYLINE from '../../assets/harbor/harbor_skyline.webp';
+import SHIP from '../../assets/harbor/ship.webp';
+import CRANE from '../../assets/harbor/crane.webp';
+import STACK1 from '../../assets/harbor/stack_1.webp';
+import STACK2 from '../../assets/harbor/stack_2.webp';
+import STACK3 from '../../assets/harbor/stack_3.webp';
 import { brandOf } from './greeting.ts';
 import { ceilingPart, floorPart } from './parts.ts';
 import { drawStar } from './tree.ts';
@@ -652,6 +661,165 @@ function ship(
 }
 
 // ---------------------------------------------------------------------------
+// Look "images": photo layers for sky, skyline, cranes, stacks and the ship. Each falls back
+// to its drawn version on its own when its picture is missing.
+// ---------------------------------------------------------------------------
+
+/** Sky with the far harbour on the horizon (its horizon line sits at 71 % of the picture). */
+function skyPhoto(g: CanvasRenderingContext2D, v: View, t: number): boolean {
+  if (!use(SKY)) return false;
+  const hM = ((hz(v) - v.walls.y) / 0.71) * 1.03;
+  panorama(g, v, SKY, hz(v) - hM * 0.71, hM, t * 0.01);
+  return true;
+}
+
+/** The town and docks behind the quay (its own quay edge at the bottom of the picture). */
+function skylinePhoto(g: CanvasRenderingContext2D, v: View, t: number): boolean {
+  if (!use(SKYLINE)) return false;
+  const hM = v.walls.h * 0.2;
+  // a veil of night air in front, so it stays behind the cranes
+  panorama(g, v, SKYLINE, hz(v) - hM * 0.97, hM, t * 0.02, 0.92);
+  return true;
+}
+
+const STACKS = [STACK1, STACK2, STACK3];
+
+function stacksPhoto(g: CanvasRenderingContext2D, v: View, x: number, w: number, key: number): boolean {
+  const url = STACKS[key % STACKS.length]!;
+  const img = use(url);
+  if (!img) return false;
+  const asp = img.naturalWidth / img.naturalHeight;
+  const h = Math.min(w / asp, v.walls.h * 0.2);
+  object(g, url, v.X(x + w / 2), v.Y(hz(v)), h * v.ppm, 1, key % 2 === 1, 'rgba(10,18,36,0.25)');
+  return true;
+}
+
+function cranePhoto(
+  g: CanvasRenderingContext2D,
+  v: View,
+  m: Mood,
+  t: number,
+  x: number,
+  S: number,
+  key: number,
+  lamps: Lamp[],
+): boolean {
+  const img = use(CRANE);
+  if (!img) return false;
+  const h = S * 1.05;
+  const w = (h * img.naturalWidth) / img.naturalHeight;
+  const flip = key % 3 === 1;
+  const base = hz(v);
+  // floodlight cone onto the quay
+  const fx = x + (flip ? 1 : -1) * w * 0.12;
+  g.save();
+  g.globalCompositeOperation = 'lighter';
+  const cone = g.createLinearGradient(0, v.Y(base - h * 0.55), 0, v.Y(base));
+  cone.addColorStop(0, rgba('#ffe2b0', 0.1));
+  cone.addColorStop(1, rgba('#ffe2b0', 0));
+  g.fillStyle = cone;
+  g.beginPath();
+  g.moveTo(v.X(fx), v.Y(base - h * 0.55));
+  g.lineTo(v.X(fx - h * 0.2), v.Y(base));
+  g.lineTo(v.X(fx + h * 0.2), v.Y(base));
+  g.closePath();
+  g.fill();
+  g.restore();
+  object(g, CRANE, v.X(x), v.Y(base), h * v.ppm, 1, flip, 'rgba(10,18,36,0.2)');
+  // lights: red warning light on the A-frame, a string along the boom, the floodlight
+  const X = (u: number) => x + (flip ? -1 : 1) * (u - 0.5) * w;
+  const Y = (u: number) => base - (1 - u) * h;
+  const b = Math.sin(t * 2 + key) > 0.5 ? 1 : 0.2;
+  blit(g, 'glow', '#ff3b30', v.X(X(0.68)), v.Y(Y(0.05)), v.ppm * 0.2, 0.4 * b);
+  blit(g, 'dot', '#ff5a4f', v.X(X(0.68)), v.Y(Y(0.05)), v.ppm * 0.035, b);
+  string(g, v, m, t, X(0.03), Y(0.36), X(0.58), Y(0.36), 16, 0.02, key * 3 + 1, lamps, 0.04);
+  blit(g, 'glow', '#ffe2b0', v.X(fx), v.Y(base - h * 0.55), v.ppm * 0.3, 0.5);
+  lamps.push({ x: X(0.68), y: Y(0.05), col: '#ff3b30', r: 0.05, a: 0.6 * b });
+  lamps.push({ x: fx, y: base - h * 0.55, col: '#ffe2b0', r: 0.1, a: 0.8 });
+  return true;
+}
+
+// the ship picture: 2115 × 651 px, measured in its own pixels
+const SH = {
+  w: 2115,
+  h: 651,
+  hullTop: 500,
+  hullBottom: 625,
+  logoX: 1300,
+  tree: { x: 1910, top: 240, bottom: 445 },
+  mast: { x: 285, y: 30 },
+  bow: { x: 2080, y: 440 },
+  stern: { x: 10, y: 440 },
+};
+
+function shipPhoto(
+  g: CanvasRenderingContext2D,
+  v: View,
+  m: Mood,
+  t: number,
+  x: number,
+  lamps: Lamp[],
+  logo: BrandTexts['logo'],
+  front: boolean,
+): boolean {
+  const img = use(SHIP);
+  if (!img) return false;
+  const H = v.walls.h;
+  const L = Math.min(H * 1.15, 7.5) * 1.1;
+  const k = L / SH.w;
+  const hM = SH.h * k;
+  const bob = Math.sin(t * 0.7) * H * 0.002;
+  const wl = hz(v) + H * 0.16 + bob;
+  const sx = x - L / 2;
+  const top = wl - hM + H * 0.006;
+  const X = (px: number) => sx + px * k;
+  const Y = (py: number) => top + py * k;
+  if (front) {
+    // wake behind (it sails to the right)
+    for (let i = 0; i < 18; i++) {
+      const u = i / 18;
+      const wx = sx - u * L * 0.45;
+      const a = (1 - u) * 0.35 * (0.6 + 0.4 * Math.sin(t * 2 + i));
+      g.fillStyle = rgba(m.snow, a * 0.5);
+      g.fillRect(v.X(wx), v.Y(wl + 0.01 + u * 0.03), Math.max(1, 0.25 * v.ppm), Math.max(1, 0.012 * v.ppm));
+    }
+  }
+  object(g, SHIP, v.X(x), v.Y(top + hM), hM * v.ppm, 1, false, 'rgba(8,14,30,0.12)');
+  // the show's logo painted on the hull (from the show package; no logo: plain hull)
+  if (logo) {
+    const hd = (SH.hullBottom - SH.hullTop) * k;
+    const lh = hd * 0.86;
+    const lw = Math.min(L * 0.34, lh * logo.aspect);
+    const lhh = lw / logo.aspect;
+    g.save();
+    g.globalAlpha = 0.92;
+    g.drawImage(logo.img, v.X(X(SH.logoX) - lw / 2), v.Y(Y((SH.hullTop + SH.hullBottom) / 2) - lhh / 2), lw * v.ppm, lhh * v.ppm);
+    g.restore();
+  }
+  // dressed overall: strings of lights from the mast to the bow and the stern
+  string(g, v, m, t, X(SH.mast.x), Y(SH.mast.y), X(SH.bow.x), Y(SH.bow.y), 40, H * 0.03, 7, lamps, 0.04);
+  string(g, v, m, t, X(SH.mast.x), Y(SH.mast.y), X(SH.stern.x), Y(SH.stern.y), 10, H * 0.01, 11, lamps, 0.04);
+  // lights on the Christmas tree at the bow, a star on top
+  const { x: tx, top: tt, bottom: tb } = SH.tree;
+  for (let i = 0; i < 24; i++) {
+    const u = 0.1 + hash01(i * 5 + 1) * 0.85;
+    const lx = X(tx + (hash01(i * 9 + 2) - 0.5) * 2 * 75 * u);
+    const ly = Y(tt + (tb - tt) * u);
+    const col = m.lights[i % m.lights.length]!;
+    const tw = 0.55 + 0.45 * Math.sin(t * 2.3 + i * 1.7);
+    blit(g, 'glow', col, v.X(lx), v.Y(ly), v.ppm * 0.07, 0.3 * tw);
+    blit(g, 'dot', col, v.X(lx), v.Y(ly), v.ppm * 0.018, tw);
+  }
+  drawStar(g, v.X(X(tx)), v.Y(Y(tt) - 0.03), (tb - tt) * k * 0.09 * v.ppm, 1, m, t);
+  lamps.push({ x: X(tx), y: Y((tt + tb) / 2), col: m.main, r: 0.12, a: 0.8 });
+  // bridge windows and the green side light
+  blit(g, 'glow', '#ffd9a0', v.X(X(330)), v.Y(Y(195)), v.ppm * 0.25, 0.25);
+  blit(g, 'dot', '#7dffb4', v.X(X(372)), v.Y(Y(180)), v.ppm * 0.025, 1);
+  blit(g, 'glow', '#3cff8f', v.X(X(372)), v.Y(Y(180)), v.ppm * 0.12, 0.5);
+  return true;
+}
+
+// ---------------------------------------------------------------------------
 // Water: dark, a few ripples, every light mirrored as a trembling streak
 // ---------------------------------------------------------------------------
 
@@ -703,6 +871,15 @@ function moon(g: CanvasRenderingContext2D, v: View, m: Mood): void {
   const y = v.main.y + v.main.h * 0.1;
   if (x < v.r.x - 2 || x > v.r.x + v.r.w + 2) return;
   const r = v.main.h * 0.045;
+  if (use(MOON)) {
+    // the photo moon (look "images"), added as light, with a soft halo
+    const mr = r * 1.05 * v.ppm;
+    g.globalCompositeOperation = 'lighter';
+    blit(g, 'glow', m.hi, v.X(x), v.Y(y), mr * 5, 0.14);
+    object(g, MOON, v.X(x), v.Y(y) + mr / 0.7, (mr * 2) / 0.7, 1);
+    g.globalCompositeOperation = 'source-over';
+    return;
+  }
   blit(g, 'glow', m.hi, v.X(x), v.Y(y), r * 9 * v.ppm, 0.12);
   const gr = g.createRadialGradient(v.X(x - r * 0.3), v.Y(y - r * 0.3), 0, v.X(x), v.Y(y), r * v.ppm);
   gr.addColorStop(0, '#fffaf0');
@@ -737,9 +914,10 @@ export const harborNight: SceneModule = canvasScene('harborNight', (g, s, f) => 
   sky.addColorStop(1, mix(m.bgBottom, '#22304d', 0.55));
   g.fillStyle = sky;
   g.fillRect(0, 0, s.w, s.h);
-  stars(g, s, v, m, t, 0.7, 0.4);
+  const photoSky = skyPhoto(g, v, t);
+  stars(g, s, v, m, t, photoSky ? 0.35 : 0.7, 0.4);
   moon(g, v, m);
-  skyline(g, v, m, t);
+  if (!skylinePhoto(g, v, t)) skyline(g, v, m, t);
   const lamps: Lamp[] = [];
   // the quay, stretch by stretch round the room: a crane or container stacks
   const ring = v.wrap ? Math.max(1, Math.round(v.wrap.w / CELL)) : 0;
@@ -750,13 +928,17 @@ export const harborNight: SceneModule = canvasScene('harborNight', (g, s, f) => 
   // stacks behind first, the cranes over them
   for (let c = c0; c <= c1; c++) {
     const key = ring ? mod(c, ring) : c + 100000;
-    if (hash01(v.seed * 3 + key * 7919) >= 0.45) stacks(g, v, m, c * cw + cw * 0.05, cw * 0.9, key);
+    if (hash01(v.seed * 3 + key * 7919) >= 0.45 && !stacksPhoto(g, v, c * cw + cw * 0.05, cw * 0.9, key))
+      stacks(g, v, m, c * cw + cw * 0.05, cw * 0.9, key);
   }
   for (let c = c0; c <= c1; c++) {
     const key = ring ? mod(c, ring) : c + 100000;
     const h = (n: number) => hash01(v.seed * 3 + key * 7919 + n * 31);
-    if (hash01(v.seed * 3 + key * 7919) < 0.45)
-      crane(g, v, m, t, c * cw + cw * 0.55, S * (0.9 + 0.2 * h(2)), key, false, lamps);
+    if (hash01(v.seed * 3 + key * 7919) < 0.45) {
+      const cs = S * (0.9 + 0.2 * h(2));
+      if (!cranePhoto(g, v, m, t, c * cw + cw * 0.55, cs, key, lamps))
+        crane(g, v, m, t, c * cw + cw * 0.55, cs, key, false, lamps);
+    }
   }
   quay(g, v, m, t, lamps);
   // the ship sails all the way round (or across) in about 100 s
@@ -765,9 +947,12 @@ export const harborNight: SceneModule = canvasScene('harborNight', (g, s, f) => 
     ? v.wrap.x + mod(v.main.x - 3 - v.wrap.x + t * (span / 100), span)
     : v.walls.x - 7 + mod(t * (span / 100), span);
   const logo = brandOf(s).logo;
-  for (const x of v.xs(sx, 7)) ship(g, v, m, t, x, lamps, logo);
+  const photoShip = !!use(SHIP);
+  for (const x of v.xs(sx, 7))
+    if (!photoShip || !shipPhoto(g, v, m, t, x, lamps, logo, false)) ship(g, v, m, t, x, lamps, logo);
   water(g, v, m, t, lamps);
   // the ship sits in front of the water's surface: drawn again over its reflections
-  for (const x of v.xs(sx, 7)) ship(g, v, m, t, x, [], logo);
+  for (const x of v.xs(sx, 7))
+    if (!photoShip || !shipPhoto(g, v, m, t, x, [], logo, true)) ship(g, v, m, t, x, [], logo);
   snow(g, s, v, t, snowOf(s, m, 0.6));
 });

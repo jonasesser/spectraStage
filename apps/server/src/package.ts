@@ -50,8 +50,11 @@ export const PackageSchema = z.object({
         id,
         name: z.string().max(60),
         file: z.string().max(200),
-        /** 'logo': placed by the scenes; 'frame': a full 16:9 overlay picture (transparent around). */
-        kind: z.enum(['logo', 'frame']).optional(),
+        /**
+         * 'logo': placed by the scenes; 'frame': a full 16:9 overlay picture (transparent around);
+         * 'ornament': a company picture scenes show now and then as a highlight (logo bauble).
+         */
+        kind: z.enum(['logo', 'frame', 'ornament']).optional(),
         note: z.string().max(500).optional(),
       }),
     )

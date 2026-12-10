@@ -106,7 +106,19 @@ const TEXTS: ParamDef[] = [
     default: 'show',
   },
 ];
-const base = [MOOD, SPEED, SNOW, FLOW, FLAKES, WIND, GLOW];
+/** Photo-real image layers or the drawn version of a scene (images missing: drawn). */
+const LOOK: ParamDef = {
+  key: 'look',
+  label: L('Look', 'Look'),
+  type: 'select',
+  options: [
+    { value: 'images', label: L('Images', 'Bilder') },
+    { value: 'drawn', label: L('Drawn', 'Gezeichnet') },
+  ],
+  default: 'images',
+};
+
+const base = [MOOD, SPEED, SNOW, FLOW, FLAKES, WIND, GLOW, LOOK];
 
 function world(
   id: string,
@@ -144,7 +156,7 @@ function across(
     kinds: ['wall', 'floor', 'other'],
     icon,
     colors: ['#05070f', '#c9a25a'],
-    params: [MOOD, SPEED, ...extra],
+    params: [MOOD, SPEED, LOOK, ...extra],
     world: true,
     oneShotSec: sec,
     overlay: 'keep',
@@ -206,8 +218,8 @@ export const winterManifest: ThemeManifest = {
       'goldenLandscape',
       ['Golden landscape', 'Goldene Winterlandschaft'],
       [
-        'Hills, fir trees and the moon draw themselves as golden lines all round the room.',
-        'Hügel, Tannen und Mond zeichnen sich als Goldlinien rundum selbst.',
+        'Snowy hills, fir trees with golden lights and the moon all round the room – as photo-real layers or drawn as golden lines.',
+        'Verschneite Hügel, Tannen mit goldenen Lichtern und der Mond rundum – als fotorealistische Ebenen oder als Goldlinien gezeichnet.',
       ],
       '🌲',
       ['#03060f', '#e9c37a'],

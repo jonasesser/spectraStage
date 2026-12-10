@@ -1,11 +1,47 @@
 import { useEffect, useRef, useState } from 'react';
 import { catalog } from '@spectrastage/catalog/manifests';
 import { themesInUse } from '../lib/themes.ts';
-import type { Schedule, ScheduleEntry, SessionState } from '@spectrastage/shared';
+import { playlistPosition, type Schedule, type ScheduleEntry, type SessionState } from '@spectrastage/shared';
 import type { Tr } from '../lib/i18n.tsx';
-import { uuid } from '../lib/storage.ts';
+import { storage, uuid } from '../lib/storage.ts';
 import { useStore } from './store.ts';
 import { Slider } from './ui.tsx';
+
+/** The look of the whole show: photo layers or the drawn version of every scene. */
+export function LookPanel({ state, L }: { state: SessionState; L: Tr }) {
+  const store = useStore();
+  const look = state.look ?? 'images';
+  return (
+    <section className="panel stack">
+      <div className="section-title">
+        <h2>{L('Look', 'Look')}</h2>
+      </div>
+      <div className="row" role="group" aria-label={L('Look', 'Look')}>
+        {(
+          [
+            ['images', L('Images', 'Bilder')],
+            ['drawn', L('Drawn', 'Gezeichnet')],
+          ] as const
+        ).map(([k, label]) => (
+          <button
+            key={k}
+            className={`chip${look === k ? ' on' : ''}`}
+            aria-pressed={look === k}
+            onClick={() => store.send({ t: 'session.setLook', look: k })}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+      <p className="muted small" style={{ margin: 0 }}>
+        {L(
+          'For the whole show at once. Images: photo layers where there are pictures, drawn where a picture is missing. Drawn: every scene and effect in its drawn version.',
+          'Gilt für die ganze Show auf einmal. Bilder: Fotoebenen, wo es Bilder gibt, sonst gezeichnet. Gezeichnet: alle Szenen und Effekte in der gezeichneten Version.',
+        )}
+      </p>
+    </section>
+  );
+}
 
 /** Dusk visibility boost: brighter, more saturated output while it is not fully dark yet. */
 export function BoostPanel({ state, L }: { state: SessionState; L: Tr }) {
@@ -321,6 +357,107 @@ export function SchedulePanel({ state, L }: { state: SessionState; L: Tr }) {
           ? ` · ${L('active since', 'aktiv seit')} ${draft.entries.find((e) => e.id === activeId)?.at ?? '–'}`
           : ''}
       </p>
+    </section>
+  );
+}
+
+const DISCO = { themeId: 'winter', sceneId: 'discoBall' };
+const DISCO_SWATCH: Record<string, string> = {
+  rainbow: 'linear-gradient(90deg,#ff4f8b,#ffb43c,#fff16a,#5cf08a,#4fc3ff,#a77bff)',
+  white: '#ffffff',
+  gold: '#ffd27a',
+  red: '#ff3b4e',
+  blue: '#3f7bff',
+  green: '#2fe07a',
+  pink: '#ff5fb8',
+  purple: '#9b5cff',
+};
+
+/**
+ * The mirror ball with one tap, for later in the evening: it takes over every side (a world), in
+ * the colour picked here, and "Stop" brings back the running order that ran before – right where
+ * it was – so the show goes on by itself. Only for whoever runs the show, never for the guests.
+ */
+export function DiscoPanel({ state, L }: { state: SessionState; L: Tr }) {
+  const store = useStore();
+  const sc = catalog.get(DISCO.themeId)?.scenes.find((s) => s.id === DISCO.sceneId);
+  const colorDef = sc?.params.find((p) => p.key === 'color');
+  const running = state.surfaces.find(
+    (s) => s.playback.mode === 'scene' && s.playback.scene.sceneId === DISCO.sceneId,
+  );
+  const cur = running?.playback.mode === 'scene' ? String(running.playback.scene.params.color ?? '') : '';
+  const [color, setColor] = useState(() => storage.get('ss.disco.color') ?? 'rainbow');
+  if (!sc || !colorDef || colorDef.type !== 'select' || !state.surfaces.length) return null;
+  const shown = running ? cur || color : color;
+  const pick = (c: string) => {
+    setColor(c);
+    storage.set('ss.disco.color', c);
+    if (running) void store.send({ t: 'scene.setParamsEverywhere', ...DISCO, params: { color: c } });
+  };
+  const start = () => {
+    // remember the running order (and where it was) to come back to it afterwards
+    const now = store.conn.clock.now();
+    const pl = state.surfaces.find((s) => s.playback.mode === 'playlist');
+    if (pl && pl.playback.mode === 'playlist') {
+      const list = state.playlists.find((p) => p.id === (pl.playback as { playlistId: string }).playlistId);
+      const pos = list ? playlistPosition(list, pl.playback, now) : null;
+      storage.setJson('ss.disco.back', { playlistId: list?.id, index: pos?.index ?? 0 });
+    }
+    void store.send({
+      t: 'surface.setScene',
+      surfaceIds: state.surfaces.map((s) => s.id),
+      ...DISCO,
+      params: { color, speed: 1 },
+    });
+  };
+  const stop = () => {
+    const back = storage.getJson<{ playlistId?: string; index?: number }>('ss.disco.back');
+    const pl =
+      state.playlists.find((p) => p.id === back?.playlistId && p.items.length) ??
+      state.playlists.find((p) => p.id.startsWith('pkg-') && p.items.length);
+    if (pl)
+      void store.send({
+        t: 'surface.playPlaylist',
+        surfaceIds: state.surfaces.map((s) => s.id),
+        playlistId: pl.id,
+        startIndex: pl.id === back?.playlistId ? Math.min(back.index ?? 0, pl.items.length - 1) : 0,
+      });
+    else void store.send({ t: 'surface.resetProgram', surfaceIds: state.surfaces.map((s) => s.id) });
+  };
+  return (
+    <section className="panel stack">
+      <div className="section-title">
+        <h2>🪩 {L('Mirror ball', 'Diskokugel')}</h2>
+        <span className="muted small">
+          {running
+            ? L('running on all sides', 'läuft auf allen Seiten')
+            : L('not in the playlist', 'nicht in der Playlist')}
+        </span>
+      </div>
+      <div className="row" role="group" aria-label={L('Colour', 'Farbe')}>
+        {colorDef.options.map((o) => (
+          <button
+            key={o.value}
+            className={`chip${shown === o.value ? ' on' : ''}`}
+            aria-pressed={shown === o.value}
+            onClick={() => pick(o.value)}
+          >
+            <span className="dot" style={{ background: DISCO_SWATCH[o.value] ?? '#fff' }} />
+            {L.text(o.label)}
+          </button>
+        ))}
+      </div>
+      <div className="row">
+        {running ? (
+          <button className="btn" onClick={stop}>
+            ⏹ {L('Stop – back to the running order', 'Stopp – zurück zum Ablauf')}
+          </button>
+        ) : (
+          <button className="btn primary" onClick={start}>
+            ▶ {L('Start mirror ball (all sides)', 'Diskokugel starten (alle Seiten)')}
+          </button>
+        )}
+      </div>
     </section>
   );
 }

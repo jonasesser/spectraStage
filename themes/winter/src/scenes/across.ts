@@ -26,6 +26,10 @@ import {
   type Mood,
   type View,
 } from '../kit.ts';
+import GIFT_NAVY from '../../assets/fx/gift_navy.webp';
+import GIFT_BURGUNDY from '../../assets/fx/gift_burgundy.webp';
+import GIFT_CHAMPAGNE from '../../assets/fx/gift_champagne.webp';
+import { sized, use } from '../images.ts';
 import { brandOf, drawBrandBlock } from './greeting.ts';
 import { drawStar, starShape } from './tree.ts';
 
@@ -288,6 +292,8 @@ export const cometAcross: SceneModule = canvasScene('cometAcross', (g, s, f) => 
 // A present thrown across the room – it opens on the back wall with the greeting
 // ---------------------------------------------------------------------------
 
+const GIFTS = [GIFT_NAVY, GIFT_BURGUNDY, GIFT_CHAMPAGNE];
+
 function present(
   g: CanvasRenderingContext2D,
   x: number,
@@ -296,7 +302,23 @@ function present(
   rot: number,
   m: Mood,
   open: number,
+  pick = 0,
 ): void {
+  // the photo present (look "images"); it swells and fades as it bursts open
+  const url = GIFTS[Math.floor(Math.abs(pick)) % GIFTS.length]!;
+  const img = use(url);
+  if (img) {
+    const hh = r * 2.5 * (1 + open * 0.35);
+    const ww = (hh * img.naturalWidth) / img.naturalHeight;
+    blit(g, 'glow', m.main, x, y, r * 3, 0.45);
+    g.save();
+    g.translate(x, y);
+    g.rotate(rot);
+    g.globalAlpha = 1 - open;
+    g.drawImage(sized(url, hh), -ww / 2, -hh * 0.58, ww, hh);
+    g.restore();
+    return;
+  }
   g.save();
   g.translate(x, y);
   g.rotate(rot);
@@ -350,7 +372,7 @@ export const giftAcross: SceneModule = canvasScene('giftAcross', (g, s, f) => {
     const p = seen(r, path(0));
     if (p) {
       const a = smooth(0, 0.6, t);
-      present(g, v.X(p.x), v.Y(p.y), v.ppm * R0 * (0.7 + 0.3 * a), Math.sin(t * 8) * 0.08 * a, m, 0);
+      present(g, v.X(p.x), v.Y(p.y), v.ppm * R0 * (0.7 + 0.3 * a), Math.sin(t * 8) * 0.08 * a, m, 0, v.seed);
     }
   }
   const u = (t - start) / G_FLY;
@@ -358,7 +380,7 @@ export const giftAcross: SceneModule = canvasScene('giftAcross', (g, s, f) => {
     const P = path(easeInOut(u));
     castGlow(g, v, r, P, m.main, 0.8);
     const p = seen(r, P);
-    if (p) present(g, v.X(p.x), v.Y(p.y), v.ppm * R0 * p.k, u * TAU * 2.2, m, 0);
+    if (p) present(g, v.X(p.x), v.Y(p.y), v.ppm * R0 * p.k, u * TAU * 2.2, m, 0, v.seed);
   }
   const it = t - start - G_FLY;
   if (it >= 0) {
@@ -367,7 +389,7 @@ export const giftAcross: SceneModule = canvasScene('giftAcross', (g, s, f) => {
       const x = v.X(p.x);
       const y = v.Y(p.y);
       const away = smooth(5.5, 7, it);
-      if (it < 1.1) present(g, x, y, v.ppm * R0, 0, m, easeOut(clamp01(it / 0.8)));
+      if (it < 1.1) present(g, x, y, v.ppm * R0, 0, m, easeOut(clamp01(it / 0.8)), v.seed);
       burst(g, x, y - v.ppm * R0, v.ppm * 2.2, clamp01(it / 2.2), m, v.seed + 3, 80, -0.2);
       // the greeting rises out of it on the wall where it landed
       const face = r.self;

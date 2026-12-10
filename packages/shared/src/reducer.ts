@@ -704,7 +704,7 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
       b.logos = (b.logos ?? []).filter((l) => l.id !== id);
       if (b.frameId === id) b.frameId = null;
       if (b.logoId === id) {
-        const next = b.logos.find((l) => l.kind !== 'frame');
+        const next = b.logos.find((l) => (l.kind ?? 'logo') === 'logo');
         b.logoId = next?.id ?? null;
         if (next) b.logoAspect = next.aspect;
         else delete b.logoAspect;
@@ -873,6 +873,9 @@ export function applyCommand(input: SessionState, cmd: Command, ctxIn: ReducerCo
     case 'session.setBoost':
       state.boost = cmd.boost;
       return res(`dusk boost ${Math.round(cmd.boost * 100)}%`);
+    case 'session.setLook':
+      state.look = cmd.look;
+      return res(cmd.look === 'drawn' ? 'look: drawn' : 'look: images');
     case 'session.setSchedule': {
       for (const e of cmd.schedule.entries) {
         if (e.themeId && e.presetId) {

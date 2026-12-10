@@ -30,6 +30,11 @@ import {
 } from '../kit.ts';
 import { ceilingPart, floorPart } from './parts.ts';
 import { drawStar } from './tree.ts';
+import { sized, use } from '../images.ts';
+import DECO_CORNER from '../../assets/card/deco_corner.webp';
+import DECO_DIVIDER from '../../assets/card/deco_divider.webp';
+import BAROQUE_CORNER from '../../assets/card/baroque_corner.webp';
+import BAROQUE_DIVIDER from '../../assets/card/baroque_divider.webp';
 
 const FALLBACK: Record<string, [string, string]> = {
   de: ['Frohe Weihnachten', 'und ein gutes neues Jahr'],
@@ -340,6 +345,135 @@ function frame(
   }
 }
 
+/** Look "images": gold ornaments for the card (art deco and baroque), corners and centre pieces. */
+const CARD_ART = {
+  deco: { corner: DECO_CORNER, divider: DECO_DIVIDER, divLine: 132 / 222 },
+  baroque: { corner: BAROQUE_CORNER, divider: BAROQUE_DIVIDER, divLine: 220 / 322 },
+} as const;
+/** Where the gold line runs in a corner picture (share of its size from the outer edge). */
+const CORNER_LINE = 0.052;
+
+/**
+ * The card frame from the ornament pictures: four corners (one picture, mirrored), a centre
+ * piece on the top and bottom line and gold lines joining them, drawn in from the middle like
+ * the drawn frame. False when a picture is missing (then the drawn frame is used).
+ */
+function photoFrame(
+  g: CanvasRenderingContext2D,
+  m: Mood,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  u: number,
+  p: number,
+  a: number,
+  t: number,
+  style: keyof typeof CARD_ART,
+): boolean {
+  const art = CARD_ART[style];
+  const ci = use(art.corner);
+  const di = use(art.divider);
+  if (!ci || !di) return false;
+  if (p <= 0 || a <= 0.01) return true;
+  const W = x1 - x0;
+  const H = y1 - y0;
+  const cx = (x0 + x1) / 2;
+  const cs = Math.min(W, H) * 0.46;
+  const lw = Math.max(1.5, cs * 0.0048);
+  const dw = Math.min(W * 0.46, u * 0.75);
+  const dh = (dw * di.naturalHeight) / di.naturalWidth;
+  const pe = easeOut(clamp01(p / 0.75));
+  const gold = g.createLinearGradient(x0, y0, x1, y1);
+  gold.addColorStop(0, rgba(m.deep, a));
+  gold.addColorStop(0.3, rgba(m.main, a));
+  gold.addColorStop(0.5, rgba(m.hi, a));
+  gold.addColorStop(0.7, rgba(m.main, a));
+  gold.addColorStop(1, rgba(m.deep, a));
+  // centre pieces first (they open the card), slightly growing into place
+  const da = a * smooth(0, 0.25, p);
+  const dsc = 0.9 + 0.1 * easeOut(clamp01(p / 0.3));
+  const dimg = sized(art.divider, dh * dsc);
+  for (const [yy, flip] of [
+    [y0, 1],
+    [y1, -1],
+  ] as const) {
+    g.save();
+    g.globalAlpha = da;
+    g.translate(cx, yy);
+    g.scale(dsc, flip * dsc);
+    g.drawImage(dimg, -dw / 2, -dh * art.divLine, dw, dh);
+    g.restore();
+  }
+  // gold lines running from the centre pieces out round to the corners
+  g.save();
+  g.strokeStyle = gold;
+  g.lineWidth = lw;
+  g.lineCap = 'round';
+  g.shadowColor = rgba(m.main, 0.45 * a);
+  g.shadowBlur = u * 0.008;
+  const inX = cs * (1 - CORNER_LINE);
+  const heads: [number, number][] = [];
+  for (const sd of [-1, 1]) {
+    const xs = cx + (sd * dw * 0.47);
+    const xe = sd > 0 ? x1 - inX : x0 + inX;
+    for (const yy of [y0, y1]) {
+      const xh = xs + (xe - xs) * pe;
+      g.beginPath();
+      g.moveTo(xs, yy);
+      g.lineTo(xh, yy);
+      g.stroke();
+      if (pe < 1) heads.push([xh, yy]);
+    }
+    // the sides grow from their middle once the corners are reached
+    const sp = easeOut(clamp01((p - 0.55) / 0.35));
+    if (sp > 0) {
+      const xx = sd > 0 ? x1 : x0;
+      const ym = (y0 + y1) / 2;
+      const half = (H / 2 - inX) * sp;
+      if (half > 0) {
+        g.beginPath();
+        g.moveTo(xx, ym - half);
+        g.lineTo(xx, ym + half);
+        g.stroke();
+      }
+    }
+  }
+  g.restore();
+  g.globalCompositeOperation = 'lighter';
+  for (const [hx, hy] of heads) light(g, m.hi, hx, hy, u * 0.006, a, 1.5);
+  g.globalCompositeOperation = 'source-over';
+  // the corners, appearing as the lines arrive
+  const ca = a * smooth(0.5, 0.8, p);
+  if (ca > 0.01) {
+    const cimg = sized(art.corner, cs);
+    const off = cs * CORNER_LINE;
+    for (const sx of [-1, 1])
+      for (const sy of [-1, 1]) {
+        g.save();
+        g.globalAlpha = ca;
+        g.translate(sx > 0 ? x1 : x0, sy > 0 ? y1 : y0);
+        g.scale(-sx, -sy);
+        g.drawImage(cimg, -off, -off, (cs * ci.naturalWidth) / ci.naturalHeight, cs);
+        g.restore();
+      }
+  }
+  // a glint now and then on the centre pieces
+  const sa = a * smooth(0.85, 1, p);
+  if (sa > 0.01) {
+    g.globalCompositeOperation = 'lighter';
+    for (const [yy, ph] of [
+      [y0, 0],
+      [y1, 1.7],
+    ] as const) {
+      const tw = Math.pow(Math.max(0, Math.sin(t * 0.8 + ph)), 6);
+      blit(g, 'star', m.hi, cx + dw * 0.04, yy - dh * 0.1, u * 0.045, sa * 0.7 * tw, Math.PI / 4);
+    }
+    g.globalCompositeOperation = 'source-over';
+  }
+  return true;
+}
+
 const LOOP = 34;
 
 export const greeting: SceneModule = canvasScene('greeting', (g, s, f) => {
@@ -424,7 +558,11 @@ export const greeting: SceneModule = canvasScene('greeting', (g, s, f) => {
       blit(g, 'glow', m.main, X, (top + bot) / 2, unit * 0.55, 0.06 * pa);
       g.globalCompositeOperation = 'source-over';
     }
-    frame(g, m, X - fw / 2, y0, X + fw / 2, y0 + fh, unit, clamp01((lt - 0.5) / 4.5), fade, t);
+    // the photo ornaments change between art deco and baroque from one round to the next
+    const fp = clamp01((lt - 0.5) / 4.5);
+    const art = Math.floor(f.time / LOOP) % 2 ? 'baroque' : 'deco';
+    if (!photoFrame(g, m, X - fw / 2, y0, X + fw / 2, y0 + fh, unit, fp, fade, t, art))
+      frame(g, m, X - fw / 2, y0, X + fw / 2, y0 + fh, unit, fp, fade, t);
     drawBrandBlock(g, b, m, X, cy, unit, maxW, clamp01((lt - 2.5) / 6), fade, t);
   }
   snow(g, s, v, t, { ...snowOf(s, m, 0.45), near: false });
