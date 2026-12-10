@@ -3,7 +3,8 @@ import { catalog } from '@spectrastage/catalog/manifests';
 import type { SessionState } from '@spectrastage/shared';
 import type { Tr } from '../lib/i18n.tsx';
 import { themesInUse } from '../lib/themes.ts';
-import { useStore } from './store.ts';
+import { useShow, useStore } from './store.ts';
+import { showVideosFor } from '../lib/videos.ts';
 import {
   acrossCommand,
   acrossScenes,
@@ -189,5 +190,91 @@ export function ClipsPanel({ state, L }: { state: SessionState; L: Tr }) {
         </>
       )}
     </section>
+  );
+}
+
+/** A still of the video (its second second), once the file is on this device. */
+function VideoThumb({ id }: { id: string }) {
+  const store = useStore();
+  const [url, setUrl] = useState<string | null>(() => showVideosFor(store.conn).url(id));
+  useEffect(() => {
+    if (url) return;
+    const t = window.setInterval(() => {
+      const u = showVideosFor(store.conn).url(id);
+      if (u) setUrl(u);
+    }, 800);
+    return () => window.clearInterval(t);
+  }, [id, url, store.conn]);
+  return (
+    <span className="vthumb">
+      {url ? (
+        <video
+          src={`${url}#t=1.5`}
+          muted
+          playsInline
+          preload="auto"
+          onMouseEnter={(e) => void e.currentTarget.play().catch(() => {})}
+          onMouseLeave={(e) => e.currentTarget.pause()}
+        />
+      ) : (
+        <span aria-hidden="true">🎥</span>
+      )}
+    </span>
+  );
+}
+
+/**
+ * The show's videos as a list (still, name, length, background, where the playlists use it) with
+ * ▶ to play one right now – where the package's logos are, so the videos are found there too.
+ */
+export function ShowVideoList({ L }: { L: Tr }) {
+  const store = useStore();
+  const { state } = useShow();
+  const videos = [...(state.videos ?? [])].sort((a, b) => Number(!a.pkg) - Number(!b.pkg));
+  if (!videos.length) return null;
+  const uses = (id: string) =>
+    state.playlists.flatMap((p) =>
+      p.items.flatMap((it) =>
+        (it.overlays ?? []).filter((o) => o.scene.params.video === id).map(() => p.name),
+      ),
+    );
+  return (
+    <div>
+      <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
+        🎥 {L('Videos', 'Videos')} ·{' '}
+        {L('▶ plays it now on the main wall', '▶ spielt es sofort auf der Hauptwand')}
+      </div>
+      <div className="vlist">
+        {videos.map((v) => {
+          const u = uses(v.id);
+          const cmd = videoCommand(state, v);
+          return (
+            <div key={v.id} className="vrow">
+              <VideoThumb id={v.id} />
+              <div className="vinfo">
+                <strong>
+                  {v.name} {v.pkg && <span className="clip-badge">📦 {L('Package', 'Paket')}</span>}
+                </strong>
+                <span className="muted small">
+                  {Math.round(v.sec)} s · {L(KEY_LABEL[v.key ?? 'none'][0], KEY_LABEL[v.key ?? 'none'][1])}
+                  {u.length
+                    ? ` · ${u.length}× ${L('in', 'in')} „${[...new Set(u)].join('“, „')}“`
+                    : ` · ${L('not in a playlist', 'in keiner Playlist')}`}
+                </span>
+              </div>
+              <button
+                className="btn small primary"
+                disabled={!cmd}
+                onClick={() =>
+                  cmd && void store.send(cmd).then((ok) => ok && store.toast(L('Playing now', 'Läuft jetzt')))
+                }
+              >
+                ▶ {L('Play', 'Abspielen')}
+              </button>
+            </div>
+          );
+        })}
+      </div>
+    </div>
   );
 }

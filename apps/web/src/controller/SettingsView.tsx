@@ -3,6 +3,7 @@ import { catalog } from '@spectrastage/catalog/manifests';
 import { shownThemes, themesInUse } from '../lib/themes.ts';
 import { guestUrl, qrTarget } from '../lib/guestLink.ts';
 import { QrCards } from './QrCards.tsx';
+import { ShowVideoList } from './ClipsPanel.tsx';
 import { formatCode } from '@spectrastage/shared';
 import { useLang, useT, type Tr } from '../lib/i18n.tsx';
 import { api } from '../lib/api.ts';
@@ -683,13 +684,19 @@ function Branding({ L }: { L: Tr }) {
             {b.logos
               .filter((l) => l.kind === 'ornament')
               .map((l) => (
-                <div key={l.id} className="chip" style={{ padding: 6, minHeight: 64, background: '#000' }} title={l.name}>
+                <div
+                  key={l.id}
+                  className="chip"
+                  style={{ padding: 6, minHeight: 64, background: '#000' }}
+                  title={l.name}
+                >
                   <LogoThumb id={l.id} />
                 </div>
               ))}
           </div>
         </div>
       )}
+      <ShowVideoList L={L} />
       {b?.logos?.some((l) => (l.kind ?? 'logo') === 'logo') && (
         <div>
           <div className="muted small" style={{ fontWeight: 600, marginBottom: 4 }}>
@@ -1107,6 +1114,7 @@ function ShowPackage({ L }: { L: Tr }) {
           {msg}
         </p>
       )}
+      <ShowVideoList L={L} />
     </section>
   );
 }
