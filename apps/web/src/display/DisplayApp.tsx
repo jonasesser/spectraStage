@@ -401,57 +401,84 @@ function Projection({
   stateRef.current = state;
   const outputIdRef = useRef(outputId);
   outputIdRef.current = outputId;
+  const statusRef = useRef(status);
+  statusRef.current = status;
 
-  // Renderer
+  // Renderer. `gpuEpoch` counts fresh starts after a GPU crash: each one gets a new canvas (a
+  // lost WebGL context never comes back on the old one) – in the same page, so the window stays
+  // fullscreen. Reloading the page instead would always drop out of fullscreen.
+  const [gpuEpoch, setGpuEpoch] = useState(0);
+  /** WebGL cannot be created at all (the browser blocked it after GPU crashes): since when. */
+  const [gpuBlocked, setGpuBlocked] = useState<number | null>(null);
+  const gpuBlockedRef = useRef(gpuBlocked);
+  gpuBlockedRef.current = gpuBlocked;
   useEffect(() => {
     if (!canvasRef.current) return;
-    const r = new StageRenderer({
-      canvas: canvasRef.current,
-      catalog,
-      loadRuntime: loadThemeRuntime,
-      now: () => connRef.current?.clock.now() ?? Date.now(),
-      sound: soundRef.current,
-      // Render in physical projector pixels (Windows scaling 150 % on a 4K beamer = 3840 px).
-      maxPixelRatio: 4,
-      // Full HD modes, or after a GPU crash (context lost) this tab runs in a safe Full HD mode.
-      maxRenderPixels:
-        gpuSafe() || renderMode === 'fullhd' || renderMode === 'lowpower' ? 1920 * 1200 : undefined,
-      powerPreference: renderMode === 'lowpower' ? 'low-power' : 'high-performance',
-    });
-    // GPU context lost and not restored (e.g. overloaded at 4K): reload in safe mode instead of
-    // staying black.
+    let r: StageRenderer;
+    try {
+      r = new StageRenderer({
+        canvas: canvasRef.current,
+        catalog,
+        loadRuntime: loadThemeRuntime,
+        now: () => connRef.current?.clock.now() ?? Date.now(),
+        sound: soundRef.current,
+        // Render in physical projector pixels (Windows scaling 150 % on a 4K beamer = 3840 px).
+        maxPixelRatio: 4,
+        // Full HD modes, or for a while after a GPU crash (context lost): a safe Full HD mode.
+        maxRenderPixels:
+          gpuSafe() || renderMode === 'fullhd' || renderMode === 'lowpower' ? 1920 * 1200 : undefined,
+        powerPreference: renderMode === 'lowpower' ? 'low-power' : 'high-performance',
+      });
+    } catch (e) {
+      // No WebGL (the browser blocks it after its graphics process crashed): never a silent black
+      // page – say so on the wall and on the phone, and keep trying with a fresh canvas.
+      console.error('[SpectraStage] WebGL unavailable', e);
+      setGpuBlocked((v) => v ?? Date.now());
+      const t = window.setTimeout(() => setGpuEpoch((n) => n + 1), 4000);
+      return () => window.clearTimeout(t);
+    }
+    setGpuBlocked(null);
+    // GPU context lost: give the browser a moment to give it back, then start again on a fresh
+    // canvas in this page (in a safe Full HD mode for a while) instead of staying black.
     let lostTimer = 0;
     const canvas = canvasRef.current;
     const onLost = () => {
+      window.clearTimeout(lostTimer);
       lostTimer = window.setTimeout(() => {
-        try {
-          sessionStorage.setItem('ss-gpu-safe', '1');
-        } catch {
-          /* ignore */
-        }
-        location.reload();
-      }, 3000);
+        markGpuSafe();
+        setGpuEpoch((n) => n + 1);
+      }, 1500);
     };
     const onRestored = () => window.clearTimeout(lostTimer);
     canvas.addEventListener('webglcontextlost', onLost);
     canvas.addEventListener('webglcontextrestored', onRestored);
     rendererRef.current = r;
     r.setState(phaseRef.current === 'run' ? stateRef.current : null, outputIdRef.current);
+    r.setConnection(statusRef.current === 'online');
     r.start();
+    // redraw: a message about the lost picture must go once the new one runs
+    force((n) => n + 1);
+    // the safe Full HD mode after a crash ends by itself: back to the full picture, no restart
+    const capped = renderMode === 'fullhd' || renderMode === 'lowpower';
+    const safeLeft = gpuSafeLeft();
+    const safeTimer =
+      !capped && safeLeft > 0 ? window.setTimeout(() => r.setMaxRenderPixels(undefined), safeLeft + 1000) : 0;
     // Read-only diagnostics hook (used by end-to-end tests and support).
     (window as unknown as { __spectrastage?: unknown }).__spectrastage = {
       stats: () => r.stats(),
       capture: (w: number) => r.capture(w, false),
+      gpuEpoch,
     };
     return () => {
       window.clearTimeout(lostTimer);
+      window.clearTimeout(safeTimer);
       canvas.removeEventListener('webglcontextlost', onLost);
       canvas.removeEventListener('webglcontextrestored', onRestored);
       r.dispose();
       rendererRef.current = null;
     };
     // A new mode needs a fresh canvas (a WebGL context keeps its GPU choice).
-  }, [renderMode]);
+  }, [renderMode, gpuEpoch]);
 
   // the live camera's looks follow the show's theme (Halloween creatures / Christmas figures)
   const themeId = state?.defaultThemeId;
@@ -477,7 +504,7 @@ function Projection({
       r.setBrandLogo(null);
       z.dispose();
     };
-  }, [slot, renderMode]);
+  }, [slot, renderMode, gpuEpoch]);
 
   useEffect(() => {
     rendererRef.current?.setState(phase === 'run' ? state : null, outputId);
@@ -495,7 +522,7 @@ function Projection({
 
   useEffect(() => {
     rendererRef.current?.setConnection(status === 'online');
-  }, [status, renderMode]);
+  }, [status, renderMode, gpuEpoch]);
 
   // New version deployed: the projector loads it by itself (nobody has to press F5 at the
   // projector PC). A projecting tab resumes on reload, so the show only blinks once.
@@ -542,9 +569,34 @@ function Projection({
     let busy = false;
     let lastLum = -1;
     let lastThumb: string | undefined;
+    let shownBad = false;
     const id = window.setInterval(async () => {
       const conn = connRef.current;
       const r = rendererRef.current;
+      if (conn && !r && gpuBlockedRef.current && phaseRef.current === 'run') {
+        // no WebGL at all: the phone must learn why this projector is dark
+        if (Date.now() - last < 5000) return;
+        last = Date.now();
+        const cs = conn.clock.stats();
+        const dpr = window.devicePixelRatio || 1;
+        conn.sendTelemetry({
+          fps: 0,
+          quality: 0,
+          ...screenResolution(dpr),
+          version: VERSION,
+          localBlackout: false,
+          audioUnlocked: soundRef.current.unlocked,
+          fullscreen: !!document.fullscreenElement,
+          rttMs: Math.round(cs.rttMs),
+          jitterMs: Math.round(cs.jitterMs),
+          clockOffsetMs: Math.round(cs.offsetMs),
+          calibrationOk: true,
+          contextLost: true,
+          lastError: 'WebGL blocked by the browser after a GPU crash – restart the browser',
+          renderMode: rendererModeRef.current,
+        });
+        return;
+      }
       if (!conn || !r || phaseRef.current !== 'run' || busy) return;
       const diag = diagRef.current > (conn.clock.now() ?? Date.now());
       const wall = Date.now();
@@ -587,7 +639,10 @@ function Projection({
         blackReason: st.blackReason,
         thumb: lastThumb && lastThumb.length < 150_000 ? lastThumb : undefined,
       });
-      if (showInfo || st.contextLost || st.lastError) force((n) => n + 1);
+      // redraw while a problem shows, and once more when it is gone (message off the wall)
+      const bad = st.contextLost || !!st.lastError;
+      if (showInfo || bad || bad !== shownBad) force((n) => n + 1);
+      shownBad = bad;
     }, 500);
     return () => window.clearInterval(id);
   }, [showInfo]);
@@ -599,6 +654,11 @@ function Projection({
 
   const activate = useCallback(() => {
     soundRef.current.unlock();
+    try {
+      sessionStorage.setItem('ss-want-fs', '1');
+    } catch {
+      /* ignore */
+    }
     if (!document.fullscreenElement) document.documentElement.requestFullscreen?.().catch(() => {});
     requestWakeLock();
     setHint(false);
@@ -626,6 +686,24 @@ function Projection({
       window.clearTimeout(t);
     };
   }, [activate]);
+
+  // Fullscreen was on and is gone (browser restarted the page, Esc …): browsers only allow
+  // fullscreen after a click or key, so say it big enough to be seen from the control desk.
+  const [fsLost, setFsLost] = useState(false);
+  useEffect(() => {
+    const check = () => {
+      let want = false;
+      try {
+        want = sessionStorage.getItem('ss-want-fs') === '1';
+      } catch {
+        /* ignore */
+      }
+      setFsLost(want && !document.fullscreenElement && !needsHomeScreenForFullscreen());
+    };
+    check();
+    document.addEventListener('fullscreenchange', check);
+    return () => document.removeEventListener('fullscreenchange', check);
+  }, []);
 
   // Hide cursor when idle
   useEffect(() => {
@@ -655,7 +733,7 @@ function Projection({
       onDoubleClick={activate}
     >
       <canvas
-        key={renderMode}
+        key={`${renderMode}:${gpuEpoch}`}
         ref={canvasRef}
         className={`projection-canvas${renderMode === 'compat' ? ' compat' : ''}`}
       />
@@ -665,6 +743,19 @@ function Projection({
         hidden={phase !== 'run' || !state || state.blackoutAll || !!output?.blackout}
         volume={state && !state.muted ? state.masterVolume * (output?.volume ?? 0.8) : 0}
       />
+      {phase === 'run' && gpuBlocked !== null && (
+        <div className="projection-problem">
+          {L(
+            'The browser has switched off 3D graphics after graphics-card crashes. Close ALL windows of this browser and start it again (better: the kiosk shortcut, see Operations). Trying again by itself …',
+            'Der Browser hat nach Grafikkarten-Abstürzen die 3D-Grafik gesperrt. ALLE Fenster dieses Browsers schließen und neu starten (besser: Kiosk-Verknüpfung, siehe Betriebsanleitung). Versuche es weiter von selbst …',
+          )}
+        </div>
+      )}
+      {phase === 'run' && fsLost && !hint && (
+        <div className="projection-hint">
+          {L('Fullscreen was left · click or press F', 'Vollbild verlassen · klicken oder F drücken')}
+        </div>
+      )}
       {phase === 'run' && stats && (stats.contextLost || stats.lastError || output?.resolutionMismatch) && (
         <div className="projection-problem">
           {stats.contextLost
@@ -768,11 +859,25 @@ function Projection({
   );
 }
 
-function gpuSafe(): boolean {
+/** After a GPU crash this tab renders in Full HD for a while (a 4K picture may crash it again). */
+const GPU_SAFE_MS = 15 * 60_000;
+/** How long the safe mode still lasts (ms, 0 = not in safe mode). */
+function gpuSafeLeft(): number {
   try {
-    return sessionStorage.getItem('ss-gpu-safe') === '1';
+    const at = Number(sessionStorage.getItem('ss-gpu-safe-at') ?? 0);
+    return at > 0 ? Math.max(0, GPU_SAFE_MS - (Date.now() - at)) : 0;
   } catch {
-    return false;
+    return 0;
+  }
+}
+function gpuSafe(): boolean {
+  return gpuSafeLeft() > 0;
+}
+function markGpuSafe(): void {
+  try {
+    sessionStorage.setItem('ss-gpu-safe-at', String(Date.now()));
+  } catch {
+    /* ignore */
   }
 }
 

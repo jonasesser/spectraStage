@@ -630,9 +630,12 @@ export class StageRenderer {
   private calibrationOk = true;
   private blackoutNow = false;
   private contextLost = false;
+  /** Cap of the internal picture size (px), changeable live (safe mode after a GPU crash). */
+  private maxRenderPixels: number | undefined;
 
   constructor(opts: RendererOptions) {
     this.opts = opts;
+    this.maxRenderPixels = opts.maxRenderPixels;
     this.renderer = new THREE.WebGLRenderer({
       canvas: opts.canvas,
       antialias: false,
@@ -757,6 +760,11 @@ export class StageRenderer {
 
   setLocalBlackout(on: boolean): void {
     this.localBlackout = on;
+  }
+
+  /** Change the cap of the internal picture size (undefined: native up to 4K). */
+  setMaxRenderPixels(px: number | undefined): void {
+    this.maxRenderPixels = px;
   }
 
   get localBlackoutOn(): boolean {
@@ -1349,7 +1357,7 @@ export class StageRenderer {
     const perf = output?.performance ?? 'auto';
     const cap = Math.min(
       1,
-      Math.sqrt((this.opts.maxRenderPixels ?? MAX_RENDER_PIXELS) / Math.max(1, this.width * this.height)),
+      Math.sqrt((this.maxRenderPixels ?? MAX_RENDER_PIXELS) / Math.max(1, this.width * this.height)),
     );
     const q = this.quality * cap * (perf === 'eco' ? 0.7 : 1);
     const ow = Math.max(2, Math.round(this.width * q));

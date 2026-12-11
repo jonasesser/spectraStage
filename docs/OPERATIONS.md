@@ -20,14 +20,30 @@ Windows – shortcut target (one per projector, adjust the screen position):
 ```
 "C:\Program Files\Google\Chrome\Application\chrome.exe" --kiosk --app=https://show.example.com/display ^
   --autoplay-policy=no-user-gesture-required --disable-session-crashed-bubble --noerrdialogs ^
+  --disable-gpu-process-crash-limit --disable-domain-blocking-for-3d-apis ^
   --window-position=1920,0 --user-data-dir=C:\spectrastage\beamer1
 ```
+- `--kiosk` keeps the window fullscreen for good (no click needed, nothing can drop it out).
+- `--disable-gpu-process-crash-limit` and `--disable-domain-blocking-for-3d-apis`: after a crash
+  of the graphics driver Chrome otherwise switches 3D graphics off for the page (or for the whole
+  browser after a few crashes) until the browser is restarted – the projector stays black and F5
+  does not help. With these flags the projector page simply starts again.
 - `--window-position` places the window on the projector (x = width of the primary screen).
 - A separate `--user-data-dir` per window keeps the device identities apart.
 - Browsers cannot place windows on a monitor without this flag or a user action; this is a
   browser restriction, not a SpectraStage limitation.
 
 Edge accepts the same flags (`msedge.exe`).
+
+### When the graphics card crashes (projector goes black)
+
+A driver reset or a full graphics card ends the page's WebGL context. The projector page starts
+again by itself in the same window, so it stays fullscreen: about 1.5 s of black, then the show
+continues, for 15 minutes in Full HD (a 4K picture right away may crash it again), then back at
+full resolution without a restart. The phone shows the problem under *Projectors*.
+If the browser has switched 3D graphics off (no kiosk flags above), the wall says so and the
+page keeps trying; then close **all** windows of that browser and start it again.
+If fullscreen is left anyway (e.g. Esc), the wall shows "click or press F".
 
 ### iPhone / iPad
 
